@@ -9,6 +9,7 @@ require_relative "logtide/retry_policy"
 require_relative "logtide/metrics"
 require_relative "logtide/transport/buffer"
 require_relative "logtide/transport/http"
+require_relative "logtide/transport/batcher"
 require_relative "logtide/structured_exception"
 require_relative "logtide/event"
 

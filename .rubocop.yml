@@ -1,4 +1,4 @@
-require:
+plugins:
   - rubocop-rspec
 
 AllCops:
@@ -7,6 +7,10 @@ AllCops:
   SuggestExtensions: false
 
 Style/Documentation:
+  Enabled: false
+
+# MFA is intentionally not required for publishing this gem.
+Gemspec/RequireMFA:
   Enabled: false
 
 # The SDK API deliberately uses set_* names to mirror the cross-language API

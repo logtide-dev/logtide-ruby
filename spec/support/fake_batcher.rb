@@ -9,10 +9,11 @@ class FakeBatcher
     @events = []
     @flushed = false
     @closed = false
+    @mutex = Mutex.new
   end
 
   def enqueue(event)
-    @events << event
+    @mutex.synchronize { @events << event }
   end
 
   def flush(_timeout = nil)

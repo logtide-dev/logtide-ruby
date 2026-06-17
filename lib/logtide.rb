@@ -19,6 +19,8 @@ require_relative "logtide/scope"
 require_relative "logtide/event"
 require_relative "logtide/client"
 require_relative "logtide/hub"
+require_relative "logtide/rack/middleware"
+require_relative "logtide/rails/railtie" if defined?(Rails::Railtie)
 
 # LogTide SDK for Ruby. The module-level methods are the documented entry point
 # (spec 004 section 1); they delegate to the current Hub.

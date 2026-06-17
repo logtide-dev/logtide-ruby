@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "logtide/version"
+require_relative "logtide/structured_exception"
 require_relative "logtide/event"
 
 module Logtide

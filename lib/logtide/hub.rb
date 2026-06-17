@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "scope"
+require_relative "tracing"
 
 module Logtide
   # Binds a Client to a stack of Scopes (spec 001 terminology, 004 section 4).
@@ -56,6 +57,37 @@ module Logtide
 
     def add_breadcrumb(breadcrumb)
       current_scope.add_breadcrumb(breadcrumb)
+    end
+
+    # Start a span and make it the active span. With a block, the span is
+    # finished and the previous active span restored automatically.
+    def start_span(name, **opts)
+      return block_given? ? yield(nil) : nil unless @client
+
+      span = @client.start_span(name, scope: current_scope, **opts)
+      previous = current_scope.span
+      current_scope.set_span(span)
+      return span unless block_given?
+
+      begin
+        yield span
+      ensure
+        span.finish
+        current_scope.set_span(previous)
+      end
+    end
+
+    # Headers to inject into an outbound HTTP request so the trace continues
+    # across services (spec 005 section 2). Empty when there is no trace context.
+    # Never emits X-Trace-ID.
+    def trace_propagation_headers
+      scope = current_scope
+      trace_id = scope.span&.trace_id || scope.trace_id
+      span_id = scope.span&.span_id || scope.span_id
+      return {} unless trace_id && span_id
+
+      sampled = scope.span ? scope.span.sampled? : true
+      { "traceparent" => Tracing::Propagation.format_traceparent(trace_id: trace_id, span_id: span_id, sampled: sampled) }
     end
 
     def flush(timeout = nil)

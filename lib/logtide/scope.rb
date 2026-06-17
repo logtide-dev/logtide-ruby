@@ -7,7 +7,7 @@ module Logtide
   # (spec 004 section 4). Cloned per request so concurrent work never shares
   # mutable state.
   class Scope
-    attr_reader :tags, :user, :session_id, :extra, :trace_id, :span_id, :breadcrumbs
+    attr_reader :tags, :user, :session_id, :extra, :trace_id, :span_id, :breadcrumbs, :span
 
     def initialize(max_breadcrumbs: 100)
       @tags = {}
@@ -16,8 +16,14 @@ module Logtide
       @extra = {}
       @trace_id = nil
       @span_id = nil
+      @span = nil
       @breadcrumbs = BreadcrumbBuffer.new(max_breadcrumbs)
       @event_processors = []
+    end
+
+    def set_span(span)
+      @span = span
+      self
     end
 
     def set_tag(key, value)

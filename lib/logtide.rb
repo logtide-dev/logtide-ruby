@@ -12,6 +12,9 @@ require_relative "logtide/transport/http"
 require_relative "logtide/transport/batcher"
 require_relative "logtide/structured_exception"
 require_relative "logtide/breadcrumb"
+require_relative "logtide/tracing"
+require_relative "logtide/tracing/span"
+require_relative "logtide/transport/otlp"
 require_relative "logtide/scope"
 require_relative "logtide/event"
 require_relative "logtide/client"
@@ -98,6 +101,14 @@ module Logtide
 
     def add_breadcrumb(breadcrumb)
       current_hub.add_breadcrumb(breadcrumb)
+    end
+
+    def start_span(name, ...)
+      current_hub.start_span(name, ...)
+    end
+
+    def trace_propagation_headers
+      current_hub.trace_propagation_headers
     end
 
     def set_user(user)

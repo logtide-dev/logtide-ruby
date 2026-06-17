@@ -7,7 +7,10 @@ require_relative "metrics"
 require_relative "circuit_breaker"
 require_relative "retry_policy"
 require_relative "structured_exception"
+require_relative "tracing"
+require_relative "tracing/span"
 require_relative "transport/http"
+require_relative "transport/otlp"
 require_relative "transport/batcher"
 
 module Logtide
@@ -20,11 +23,12 @@ module Logtide
 
     attr_reader :configuration
 
-    def initialize(configuration, batcher: nil, sampler: -> { rand })
+    def initialize(configuration, batcher: nil, span_batcher: nil, sampler: -> { rand })
       @configuration = configuration
       @metrics = Metrics.new
       @sampler = sampler
       @batcher = batcher || build_batcher
+      @span_batcher = span_batcher
     end
 
     def capture_log(level, message, metadata = nil, scope: nil, hint: nil,
@@ -46,12 +50,29 @@ module Logtide
       )
     end
 
+    # Start a span. The returned span becomes the active span on the given scope
+    # (the caller is responsible for finishing it). Sampling is decided once per
+    # trace at the root span (spec 005 section 5).
+    def start_span(name, scope:, kind: :internal)
+      parent = scope&.span
+      trace_id = parent&.trace_id || scope&.trace_id || Tracing.generate_trace_id
+      sampled = parent ? parent.sampled? : sample_trace?
+
+      Tracing::Span.new(
+        name: name, trace_id: trace_id, span_id: Tracing.generate_span_id,
+        parent_span_id: parent&.span_id || scope&.span_id, kind: kind,
+        sampled: sampled, reporter: ->(span) { export_span(span) }
+      )
+    end
+
     def flush(timeout = @configuration.flush_timeout)
       @batcher.flush(timeout)
+      @span_batcher&.flush(timeout)
     end
 
     def close(timeout = @configuration.flush_timeout)
       @batcher.close(timeout)
+      @span_batcher&.close(timeout)
     end
 
     def metrics
@@ -100,9 +121,19 @@ module Logtide
         environment: @configuration.environment,
         server_name: @configuration.server_name,
         session_id: scope_value(scope, &:session_id),
-        trace_id: trace_id || scope_value(scope, &:trace_id),
-        span_id: span_id || scope_value(scope, &:span_id)
+        trace_id: trace_id || resolve_trace_id(scope),
+        span_id: span_id || resolve_span_id(scope)
       )
+    end
+
+    # Resolution order: explicit per-entry > active span > scope trace context
+    # (spec 005 section 4).
+    def resolve_trace_id(scope)
+      scope_value(scope) { |s| s.span&.trace_id || s.trace_id }
+    end
+
+    def resolve_span_id(scope)
+      scope_value(scope) { |s| s.span&.span_id || s.span_id }
     end
 
     # entry wins over scope, scope wins over global (spec 004 section 4).
@@ -144,11 +175,26 @@ module Logtide
     end
 
     def sampled?
-      rate = @configuration.sample_rate
+      sample_at?(@configuration.sample_rate)
+    end
+
+    def sample_trace?
+      sample_at?(@configuration.traces_sample_rate)
+    end
+
+    def sample_at?(rate)
       return true if rate >= 1.0
       return false if rate <= 0
 
       @sampler.call < rate
+    end
+
+    def export_span(span)
+      span_batcher.enqueue(span)
+    end
+
+    def span_batcher
+      @span_batcher ||= build_span_batcher
     end
 
     def normalize_level(level)
@@ -162,9 +208,27 @@ module Logtide
         api_key: @configuration.api_key,
         timeout: @configuration.flush_timeout
       )
+      build_transport_batcher(sender: sender, metrics: @metrics)
+    end
+
+    def build_span_batcher
+      sender = Transport::Otlp.new(
+        url: @configuration.otlp_traces_url,
+        api_key: @configuration.api_key,
+        timeout: @configuration.flush_timeout,
+        resource: {
+          service_name: @configuration.service,
+          environment: @configuration.environment,
+          service_version: @configuration.release
+        }
+      )
+      build_transport_batcher(sender: sender, metrics: Metrics.new)
+    end
+
+    def build_transport_batcher(sender:, metrics:)
       Transport::Batcher.new(
         sender: sender,
-        metrics: @metrics,
+        metrics: metrics,
         circuit_breaker: CircuitBreaker.new(
           threshold: @configuration.circuit_breaker_threshold,
           reset_timeout: @configuration.circuit_breaker_reset

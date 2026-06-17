@@ -13,11 +13,11 @@ module Logtide
 
     module_function
 
-    def serialize(exception)
-      build(exception, 0, {}.compare_by_identity)
+    def serialize(exception, include_stacktrace: true)
+      build(exception, 0, {}.compare_by_identity, include_stacktrace)
     end
 
-    def build(exception, depth, seen)
+    def build(exception, depth, seen, include_stacktrace)
       seen[exception] = true
       result = {
         "type" => type_of(exception),
@@ -25,13 +25,15 @@ module Logtide
         "language" => LANGUAGE
       }
 
-      frames = stacktrace(exception)
-      result["stacktrace"] = frames unless frames.empty?
-      raw = raw_text(exception)
-      result["raw"] = raw if raw
+      if include_stacktrace
+        frames = stacktrace(exception)
+        result["stacktrace"] = frames unless frames.empty?
+        raw = raw_text(exception)
+        result["raw"] = raw if raw
+      end
 
       cause = safe_cause(exception)
-      result["cause"] = build(cause, depth + 1, seen) if follow_cause?(cause, depth, seen)
+      result["cause"] = build(cause, depth + 1, seen, include_stacktrace) if follow_cause?(cause, depth, seen)
 
       result
     end

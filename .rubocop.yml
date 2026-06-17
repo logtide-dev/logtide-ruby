@@ -9,6 +9,11 @@ AllCops:
 Style/Documentation:
   Enabled: false
 
+# The SDK API deliberately uses set_* names to mirror the cross-language API
+# surface (spec 004 section 4: setTag/setUser/setSessionId/...).
+Naming/AccessorMethodName:
+  Enabled: false
+
 Style/StringLiterals:
   EnforcedStyle: double_quotes
 
@@ -62,4 +67,12 @@ RSpec/ContextWording:
   Enabled: false
 
 RSpec/DescribeClass:
+  Enabled: false
+
+RSpec/MultipleDescribes:
+  Enabled: false
+
+# before_send/event-processor test doubles must keep their (event, hint) arity,
+# so an empty lambda is not a valid substitute.
+Style/NilLambda:
   Enabled: false

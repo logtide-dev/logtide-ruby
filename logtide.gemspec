@@ -11,7 +11,7 @@ Gem::Specification.new do |spec|
   spec.summary = "Official LogTide SDK for Ruby"
   spec.description = "Log management, tracing and error tracking for Ruby and Rails. " \
                      "Captures logs, exceptions and spans and ships them to a LogTide instance."
-  spec.homepage = "https://github.com/Polliog/logtide-ruby"
+  spec.homepage = "https://github.com/logtide-dev/logtide-ruby"
   spec.license = "MIT"
   spec.required_ruby_version = ">= 3.1.0"
 
@@ -20,7 +20,7 @@ Gem::Specification.new do |spec|
   spec.metadata["changelog_uri"] = "#{spec.homepage}/blob/main/CHANGELOG.md"
   spec.metadata["rubygems_mfa_required"] = "true"
 
-  spec.files = Dir.glob("lib/**/*.rb") + ["README.md", "CHANGELOG.md", "CONFORMANCE.md", "LICENSE"]
+  spec.files = Dir.glob("lib/**/*.rb") + ["README.md", "CHANGELOG.md", "LICENSE"]
   spec.require_paths = ["lib"]
 
   # Runtime uses only the standard library (net/http, json, securerandom, zlib, logger).

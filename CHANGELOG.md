@@ -3,10 +3,9 @@
 All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/) and this project follows SemVer.
 
-## [1.0.0] - Unreleased
+## [1.0.0] - 2026-06-17
 
-First release. Implements LogTide SDK spec v1.0 (Tier 1 complete + selected
-Tier 2). Conformance scenarios C01-C28, see CONFORMANCE.md.
+First release. Implements the LogTide SDK spec v1.0.
 
 ### Added
 - Log capture at five levels and structured exception capture with cause chains

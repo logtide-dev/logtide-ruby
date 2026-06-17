@@ -1,23 +1,47 @@
-# LogTide SDK for Ruby
+<p align="center">
+  <img src="https://raw.githubusercontent.com/logtide-dev/logtide/main/docs/images/logo.png" alt="LogTide Logo" width="400">
+</p>
 
-Official LogTide SDK for Ruby. Logs, exceptions and tracing for Ruby and Rails,
-shipped to a self-hosted LogTide instance.
+<h1 align="center">LogTide Ruby SDK</h1>
 
-Implements **LogTide SDK spec v1.0** (Tier 1 complete + selected Tier 2). See
-[CONFORMANCE.md](CONFORMANCE.md) for the scenario-by-scenario table.
+<p align="center">
+  <a href="https://rubygems.org/gems/logtide"><img src="https://img.shields.io/gem/v/logtide?color=blue" alt="Gem"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License"></a>
+  <a href="https://www.ruby-lang.org/"><img src="https://img.shields.io/badge/Ruby-3.1+-red.svg" alt="Ruby"></a>
+  <a href="https://github.com/logtide-dev/logtide-ruby/actions"><img src="https://img.shields.io/github/actions/workflow/status/logtide-dev/logtide-ruby/ci.yml?branch=main" alt="CI"></a>
+  <a href="https://github.com/logtide-dev/logtide-ruby/releases"><img src="https://img.shields.io/github/v/release/logtide-dev/logtide-ruby" alt="Release"></a>
+</p>
+
+<p align="center">
+  Official Ruby SDK for <a href="https://logtide.dev">LogTide</a> — self-hosted log management with distributed tracing, error capture, breadcrumbs, and Rack/Rails middleware.
+</p>
+
+---
 
 ## Features
 
-- Log capture at five levels (`debug`, `info`, `warn`, `error`, `critical`)
-- Structured exception capture with cause chains
-- Strict wire format with batching, exponential-backoff retry and a circuit breaker
-- Bounded buffer with drop accounting; `flush`/`close` and a best-effort exit hook
-- DSN or explicit `api_url`/`api_key` configuration
-- Hub/Scope with tags, user, breadcrumbs and per-request isolation
-- `before_send` hook and log/trace sampling
-- W3C `traceparent` propagation (inbound + outbound), spans and OTLP export
-- Rack middleware + Rails Railtie
-- stdlib `Logger` bridge
+- **Leveled logging** — `debug`, `info`, `warn`, `error`, `critical`, plus `capture_exception`
+- **Structured exception capture** with cause chains and stack frames
+- **Hub / Scope model** — per-request isolation with tags, user, breadcrumbs, and trace context
+- **Automatic batching** with configurable size and interval
+- **Retry with backoff** — exponential backoff with jitter; honours `Retry-After`
+- **Circuit breaker** to prevent cascading failures
+- **Bounded buffer** with a drop policy to cap memory; `flush`/`close` and a best-effort exit hook
+- **W3C `traceparent`** inbound and outbound propagation
+- **Spans + OTLP export** with log/trace correlation and sampling
+- **`before_send` hook** and log/trace sampling
+- **Rack middleware + Rails Railtie**
+- **stdlib `Logger` bridge**
+- **Self-metrics** (`logs_sent`, `logs_dropped`, `errors`, `retries`, `circuit_breaker_trips`)
+- **Standard library only** — no runtime dependencies
+- **Thread-safe**
+
+Implements the **LogTide SDK spec v1.0**.
+
+## Requirements
+
+- Ruby 3.1 or later
+- A LogTide instance and DSN
 
 ## Installation
 
@@ -141,4 +165,4 @@ bundle exec rubocop
 
 ## License
 
-MIT
+[MIT](LICENSE)

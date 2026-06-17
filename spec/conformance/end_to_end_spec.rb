@@ -24,6 +24,7 @@ RSpec.describe "end to end" do
     expect(request.headers["x-api-key"]).to eq("lp_secret")
 
     entry = JSON.parse(request.body)["logs"].first
+    expect(entry).to comply_with_wire_schema
     expect(entry["service"]).to eq("e2e")
     expect(entry["level"]).to eq("info")
     expect(entry["message"]).to eq("hello")

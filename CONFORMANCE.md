@@ -43,6 +43,15 @@ with `bundle exec rspec`.
 | C27 | middleware error capture | ✅ | `spec/conformance/rack_middleware_spec.rb` |
 | C28 | logging-bridge mapping | ✅ | `spec/conformance/logger_bridge_spec.rb` |
 
+## Schema validation
+
+Every captured body is validated against the canonical wire schema
+(`spec/support/schemas/log-entry.schema.json`, mirroring the spec's
+`log-entry.schema.json`) via `json_schemer`. See
+`spec/conformance/schema_validation_spec.rb`; the `comply_with_wire_schema`
+matcher is also asserted in the wire-format and end-to-end specs. This runs as
+part of `bundle exec rspec` in CI.
+
 ## Notes
 
 - C25 outbound propagation is provided as `Logtide.trace_propagation_headers`,

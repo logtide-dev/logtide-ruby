@@ -64,6 +64,7 @@ RSpec.describe Logtide::Event do
 
       wire = event.to_wire
 
+      expect(wire).to comply_with_wire_schema
       expect(wire.keys).to contain_exactly(
         "time", "service", "level", "message", "metadata",
         "trace_id", "span_id", "session_id"

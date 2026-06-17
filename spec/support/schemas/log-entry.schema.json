@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://logtide.dev/schemas/log-entry.schema.json",
+  "title": "LogTide wire-format log entry",
+  "description": "A single entry inside the {\"logs\": [...]} ingest envelope.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["service", "level", "message"],
+  "properties": {
+    "time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 UTC capture time. Omitted => server stamps ingestion time."
+    },
+    "service": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "level": { "enum": ["debug", "info", "warn", "error", "critical"] },
+    "message": { "type": "string", "minLength": 1 },
+    "trace_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{32}$",
+      "description": "W3C trace-id. (Server tolerates free-form strings; SDKs must emit this format.)"
+    },
+    "span_id": { "type": "string", "pattern": "^[a-f0-9]{16}$" },
+    "session_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "exception": { "$ref": "#/$defs/structuredException" },
+        "breadcrumbs": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "$ref": "#/$defs/breadcrumb" }
+        },
+        "tags": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "user": { "$ref": "#/$defs/user" },
+        "event_id": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+        "release": { "type": "string" },
+        "environment": { "type": "string" },
+        "server_name": { "type": "string" },
+        "sdk": {
+          "type": "object",
+          "required": ["name", "version"],
+          "properties": {
+            "name": { "type": "string", "pattern": "^logtide-" },
+            "version": { "type": "string" }
+          }
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "$defs": {
+    "structuredException": {
+      "type": "object",
+      "required": ["type", "message"],
+      "properties": {
+        "type": { "type": "string", "minLength": 1 },
+        "message": { "type": "string", "minLength": 1 },
+        "language": {
+          "enum": ["nodejs", "python", "java", "go", "php", "kotlin", "csharp", "rust", "ruby", "unknown"]
+        },
+        "stacktrace": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "$ref": "#/$defs/stackFrame" }
+        },
+        "cause": { "$ref": "#/$defs/structuredException" },
+        "raw": { "type": "string" },
+        "metadata": { "type": "object" }
+      }
+    },
+    "stackFrame": {
+      "type": "object",
+      "properties": {
+        "file": { "type": "string" },
+        "function": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 },
+        "column": { "type": "integer", "minimum": 0 },
+        "metadata": { "type": "object" }
+      }
+    },
+    "breadcrumb": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": ["http", "navigation", "ui", "console", "query", "error", "custom"]
+        },
+        "category": { "type": "string" },
+        "message": { "type": "string" },
+        "data": { "type": "object" },
+        "level": { "enum": ["debug", "info", "warn", "error", "critical"] },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    },
+    "user": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "id": { "type": "string" },
+        "email": { "type": "string" },
+        "username": { "type": "string" },
+        "ip": { "type": "string" }
+      },
+      "additionalProperties": true
+    }
+  }
+}

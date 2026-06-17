@@ -31,9 +31,7 @@ module Logtide
       result["raw"] = raw if raw
 
       cause = safe_cause(exception)
-      if cause && depth < MAX_CAUSE_DEPTH && !seen.key?(cause)
-        result["cause"] = build(cause, depth + 1, seen)
-      end
+      result["cause"] = build(cause, depth + 1, seen) if follow_cause?(cause, depth, seen)
 
       result
     end
@@ -78,6 +76,10 @@ module Logtide
       return nil unless backtrace
 
       (["#{type_of(exception)}: #{message_of(exception)}"] + backtrace).join("\n")
+    end
+
+    def follow_cause?(cause, depth, seen)
+      cause && depth < MAX_CAUSE_DEPTH && !seen.key?(cause)
     end
 
     def safe_cause(exception)

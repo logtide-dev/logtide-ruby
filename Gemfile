@@ -6,6 +6,8 @@ gemspec
 
 group :development, :test do
   gem "json_schemer", "~> 2.3"
+  gem "opentelemetry-exporter-otlp", require: false # only for the optional logtide/opentelemetry preset
+  gem "opentelemetry-sdk", require: false
   gem "rake", "~> 13.0"
   gem "rspec", "~> 3.13"
   gem "rubocop", "~> 1.60", require: false

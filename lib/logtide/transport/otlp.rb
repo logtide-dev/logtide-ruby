@@ -13,6 +13,7 @@ module Logtide
     # Shares the retryable/network-error contract with the log transport.
     class Otlp
       USER_AGENT = "logtide-ruby/#{Logtide::VERSION}".freeze
+      SCOPE = { "name" => "logtide", "version" => Logtide::VERSION }.freeze
 
       def initialize(url:, api_key:, resource:, timeout: 10)
         @uri = URI.parse(url)
@@ -36,7 +37,7 @@ module Logtide
           "resourceSpans" => [
             {
               "resource" => { "attributes" => resource_attributes },
-              "scopeSpans" => [{ "spans" => spans.map(&:to_otlp) }]
+              "scopeSpans" => [{ "scope" => SCOPE, "spans" => spans.map(&:to_otlp) }]
             }
           ]
         }

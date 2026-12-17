@@ -22,6 +22,14 @@ module Logtide
       end
     end
 
+    # Turns a foreign trace identifier (X-Trace-ID) into a valid W3C trace id, or
+    # nil when it cannot be one: 32 hex digits (dashes of a UUID allowed), not
+    # all zero. Anything else must never reach the OTLP wire.
+    def normalize_trace_id(value)
+      id = value.to_s.strip.delete("-").downcase
+      id.match?(/\A[a-f0-9]{32}\z/) && !id.match?(/\A0+\z/) ? id : nil
+    end
+
     # Parsing and building of the `traceparent` header (00-trace-span-flags).
     module Propagation
       Parsed = Struct.new(:trace_id, :parent_span_id, :sampled, keyword_init: true)

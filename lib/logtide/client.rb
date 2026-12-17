@@ -9,6 +9,9 @@ require_relative "retry_policy"
 require_relative "structured_exception"
 require_relative "tracing"
 require_relative "tracing/span"
+require_relative "tracing/sampling"
+require_relative "tracing/context"
+require_relative "tracing/otel_bridge"
 require_relative "transport/http"
 require_relative "transport/otlp"
 require_relative "transport/batcher"
@@ -50,18 +53,19 @@ module Logtide
       )
     end
 
-    # Start a span. The returned span becomes the active span on the given scope
-    # (the caller is responsible for finishing it). Sampling is decided once per
-    # trace at the root span (spec 005 section 5).
-    def start_span(name, scope:, kind: :internal)
-      parent = scope&.span
-      trace_id = parent&.trace_id || scope&.trace_id || Tracing.generate_trace_id
-      sampled = parent ? parent.sampled? : sample_trace?
+    # Start a span (the caller finishes it; Hub#start_span also activates it).
+    # The parent is the scope's active span, else the scope's remote trace
+    # context, else the span is a root. Sampling is decided once per trace: only
+    # a root (or a remote context without a flag) is decided here, by trace id;
+    # everything else follows its parent.
+    def start_span(name, scope: nil, kind: :internal, attributes: nil, links: nil, start_time: nil)
+      context = Tracing::Context.resolve(scope, @configuration.traces_sample_rate)
 
       Tracing::Span.new(
-        name: name, trace_id: trace_id, span_id: Tracing.generate_span_id,
-        parent_span_id: parent&.span_id || scope&.span_id, kind: kind,
-        sampled: sampled, reporter: ->(span) { export_span(span) }
+        name: name, trace_id: context[:trace_id], span_id: Tracing.generate_span_id,
+        parent_span_id: context[:parent_span_id], kind: kind, sampled: context[:sampled],
+        tracestate: context[:tracestate], attributes: attributes, links: links, start_time: start_time,
+        reporter: ->(span) { export_span(span) }
       )
     end
 
@@ -126,14 +130,24 @@ module Logtide
       )
     end
 
-    # Resolution order: explicit per-entry > active span > scope trace context
-    # (spec 005 section 4).
+    # Resolution order: explicit per-entry > active span > active OpenTelemetry
+    # span > scope trace context. Trace and span id always come from the same source.
     def resolve_trace_id(scope)
-      scope_value(scope) { |s| s.span&.trace_id || s.trace_id }
+      active_ids(scope)&.first
     end
 
     def resolve_span_id(scope)
-      scope_value(scope) { |s| s.span&.span_id || s.span_id }
+      active_ids(scope)&.last
+    end
+
+    def active_ids(scope)
+      span = scope&.span
+      return [span.trace_id, span.span_id] if span
+
+      otel = Tracing::OtelBridge.current_context
+      return [otel.trace_id, otel.span_id] if otel
+
+      [scope.trace_id, scope.span_id] if scope&.trace_id
     end
 
     # entry wins over scope, scope wins over global (spec 004 section 4).
@@ -176,10 +190,6 @@ module Logtide
 
     def sampled?
       sample_at?(@configuration.sample_rate)
-    end
-
-    def sample_trace?
-      sample_at?(@configuration.traces_sample_rate)
     end
 
     def sample_at?(rate)

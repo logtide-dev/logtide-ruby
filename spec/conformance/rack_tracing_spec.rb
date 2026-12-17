@@ -68,6 +68,17 @@ RSpec.describe Logtide::Rack::Middleware, "tracing" do # rubocop:disable RSpec/D
     expect(spans.fetch(0)["name"]).to eq("GET /posts/:id")
   end
 
+  it "reads the Rails route object when the pattern header was never materialised" do
+    spec = Struct.new(:spec).new("/things/:id(.:format)")
+    route = Struct.new(:path).new(spec)
+    app = lambda do |env|
+      env["action_dispatch.route"] = route
+      [200, {}, []]
+    end
+    run(app, env_for("/things/1"))
+    expect(spans.fetch(0)["name"]).to eq("GET /things/:id")
+  end
+
   it "falls back to controller#action when Rails gives no pattern" do
     app = lambda do |env|
       env["action_dispatch.request.path_parameters"] = { controller: "posts", action: "show" }
@@ -111,6 +122,18 @@ RSpec.describe Logtide::Rack::Middleware, "tracing" do # rubocop:disable RSpec/D
     expect(span["status"]).to eq("code" => 2, "message" => "boom")
     expect(span["events"].map { |e| e["name"] }).to eq(["exception"])
     expect(value_of(span, "http.status_code")).to eq("intValue" => 500)
+  end
+
+  it "reports the status Rails maps an escaping error to" do
+    wrapper = Class.new { def self.status_code_for_exception(name) = name == "MissingThing" ? 404 : 500 }
+    stub_const("ActionDispatch::ExceptionWrapper", wrapper)
+    stub_const("MissingThing", Class.new(StandardError))
+
+    expect { run(->(_e) { raise MissingThing, "gone" }, env_for("/x")) }.to raise_error(MissingThing)
+
+    span = spans.fetch(0)
+    expect(value_of(span, "http.status_code")).to eq("intValue" => 404)
+    expect(span["events"].map { |e| e["name"] }).to eq(["exception"])
   end
 
   it "marks 5xx responses ERROR and leaves 4xx alone" do

@@ -171,5 +171,21 @@ RSpec.describe "OpenTelemetry preset", skip: (otel_missing ? "opentelemetry gems
       expect(captured.attributes["http.route"]).to eq("/users/:id")
       provider.shutdown
     end
+
+    it "marks the OpenTelemetry span ERROR on a 5xx response" do
+      provider = build
+      config = Logtide::Configuration.new(dsn: "https://lp_k@h", service: "svc")
+      Logtide.instance_variable_set(:@main_hub, Logtide::Hub.new(Logtide::Client.new(config, batcher: batcher)))
+      env = { "REQUEST_METHOD" => "GET", "PATH_INFO" => "/x", "SCRIPT_NAME" => "" }
+      captured = nil
+
+      provider.tracer("test").in_span("GET", kind: :server) do |span|
+        Logtide::Rack::Middleware.new(->(_e) { [503, {}, []] }).call(env)
+        captured = span
+      end
+
+      expect(captured.status.code).to eq(OpenTelemetry::Trace::Status::ERROR)
+      provider.shutdown
+    end
   end
 end

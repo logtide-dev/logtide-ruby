@@ -121,14 +121,14 @@ module Logtide
 
       def on_error(hub, env, error, duration, trace)
         route = resolve_route(env, trace.mount)
+        status = error_status(error)
         hub.configure_scope do |scope|
           scope.set_tag("http.route", route) if route
-          scope.set_tag("http.status_code", "500")
+          scope.set_tag("http.status_code", status.to_s)
           scope.set_tag("duration_ms", duration.to_s)
         end
-        annotate(trace, env, route, 500)
+        annotate(trace, env, route, status)
         trace.span&.record_exception(error)
-        record_on_otel(trace.otel, error)
         hub.capture_exception(error)
         trace.span&.finish(:error)
       end
@@ -152,14 +152,19 @@ module Logtide
         otel.name = name
         otel.set_attribute("http.route", route) if route
         otel.set_attribute("http.status_code", status.to_i)
+        otel.status = ::OpenTelemetry::Trace::Status.error("HTTP #{status}") if status.to_i >= 500
       rescue StandardError
         nil
       end
 
-      def record_on_otel(otel, error)
-        otel&.record_exception(error)
+      # The status the framework will answer with for an escaping error: Rails maps
+      # some errors (routing, record not found) to 4xx; anything else is a 500.
+      def error_status(error)
+        return 500 unless defined?(::ActionDispatch::ExceptionWrapper)
+
+        ::ActionDispatch::ExceptionWrapper.status_code_for_exception(error.class.name).to_i
       rescue StandardError
-        nil
+        500
       end
 
       def breadcrumb(category, message, data)
@@ -178,7 +183,7 @@ module Logtide
         pattern = env["logtide.route"] || sinatra_route(env) || rails_route(env)
         return nil if pattern.nil? || pattern.to_s.empty?
 
-        pattern = pattern.to_s
+        pattern = pattern.to_s.sub("(.:format)", "")
         return pattern if mount.empty? || !pattern.start_with?("/") || pattern.start_with?("#{mount}/")
 
         "#{mount}#{pattern}"
@@ -192,8 +197,9 @@ module Logtide
       end
 
       def rails_route(env)
-        pattern = env["action_dispatch.route_uri_pattern"]
-        return pattern.sub("(.:format)", "") if pattern
+        pattern = env["action_dispatch.route_uri_pattern"] || env["action_dispatch.route"]&.path
+        pattern = pattern.spec.to_s if pattern.respond_to?(:spec)
+        return pattern if pattern
 
         params = env["action_dispatch.request.path_parameters"]
         return nil unless params && params[:controller] && params[:action]

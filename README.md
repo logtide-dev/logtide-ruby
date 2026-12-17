@@ -28,12 +28,13 @@
 - **Circuit breaker** to prevent cascading failures
 - **Bounded buffer** with a drop policy to cap memory; `flush`/`close` and a best-effort exit hook
 - **W3C `traceparent`** inbound and outbound propagation
-- **Spans + OTLP export** with log/trace correlation and sampling
+- **Spans + OTLP export** with log/trace correlation, trace-id sampling and a SERVER span per request
+- **OpenTelemetry preset** (optional): `require "logtide/opentelemetry"`
 - **`before_send` hook** and log/trace sampling
 - **Rack middleware + Rails Railtie**
 - **stdlib `Logger` bridge**
 - **Self-metrics** (`logs_sent`, `logs_dropped`, `errors`, `retries`, `circuit_breaker_trips`)
-- **Standard library only** — no runtime dependencies
+- **Standard library only** — no runtime dependencies (OpenTelemetry is opt-in)
 - **Thread-safe**
 
 Implements the **LogTide SDK spec v1.0**.
@@ -124,14 +125,92 @@ logger.warn("disk almost full")   # delivered as a LogTide entry with scope cont
 ## Tracing
 
 ```ruby
-Logtide.start_span("checkout", kind: :server) do |span|
-  span.set_attribute("cart.size", 3)
+Logtide.start_span("checkout", kind: :internal, attributes: { "cart.size" => 3 }) do |span|
+  span.set_attribute("payment.method", "card")
+  span.add_event("cache.miss", { "key" => "cart:42" })
   Logtide.info("processing") # carries the span's trace_id/span_id
 end
 
 # Propagate the trace to a downstream service:
-headers = Logtide.trace_propagation_headers # { "traceparent" => "00-..." }
+headers = Logtide.trace_propagation_headers # { "traceparent" => "00-...", "tracestate" => "..." }
 ```
+
+`Logtide.start_span(name, kind: :internal, attributes: nil, links: nil, start_time: nil)`
+takes a kind (`:internal`, `:server`, `:client`, `:producer`, `:consumer`), initial
+attributes, links (`[{ trace_id:, span_id:, attributes: {} }]`) and a start time in unix
+nanoseconds. With a block the span ends when the block does, and an exception is recorded
+on it and re-raised. Without a block you finish it yourself, and finishing restores the
+previously active span:
+
+```ruby
+span = Logtide.start_span("job", kind: :consumer)
+begin
+  work
+rescue => e
+  span.record_exception(e)
+  raise
+ensure
+  span.finish
+end
+```
+
+A span has `set_attribute(key, value)`, `add_event(name, attributes = nil)`,
+`record_exception(error)`, `set_status(:ok | :error | :unset, message = nil)`,
+`set_name(name)` and `finish(status = nil)`. `record_exception` adds an `exception` event
+(`exception.type`, `exception.message`, `exception.stacktrace`) and sets the status to error.
+
+Spans are exported as OTLP/JSON to `/v1/otlp/traces` with the SDK as instrumentation scope.
+
+### Sampling
+
+`traces_sample_rate` is applied once per trace, where the trace starts. A request with an
+inbound `traceparent` follows the caller's sampled flag (flag `00` means no spans are
+exported, logs still flow), and child spans follow their parent. For a root the decision
+comes from the trace id, so every service using the same rule keeps or drops the whole
+trace. Sampled traces of a rate between 0 and 1 carry an `ot=th:` tracestate that lets
+LogTide scale counts.
+
+### Rack and Rails
+
+The middleware starts a `SERVER` span per request, named `GET /users/:id` once the route
+is known and just `GET` when it is not (the raw path never goes in the name). The route is
+read from `env["logtide.route"]`, Sinatra, or Rails (the matched route pattern, including
+the mount point of an engine). Rack apps that know their route can set
+`env["logtide.route"] = "/users/:id"`. A legacy `X-Trace-ID` header is used as the trace id
+only when it is a valid 32 hex digit id (a dashed UUID works); otherwise a new trace id is
+generated.
+
+Behind a router that mounts your app under a prefix, place the middleware inside the
+mounted app so the prefix is part of the route.
+
+## OpenTelemetry
+
+If you already use the OpenTelemetry SDK, one call sets it up to export to LogTide:
+
+```ruby
+# Gemfile: gem "opentelemetry-sdk", gem "opentelemetry-exporter-otlp"
+require "logtide/opentelemetry"
+
+provider = Logtide::Otel.configure_tracing(
+  dsn: ENV["LOGTIDE_DSN"],          # or api_url: + api_key:
+  service: "checkout",
+  environment: "production",        # optional
+  release: "1.4.2",                 # optional
+  traces_sample_rate: 0.25          # optional, default 1.0
+)
+```
+
+`Logtide::Otel.configure_tracing(service:, dsn: nil, api_url: nil, api_key: nil,
+environment: nil, release: nil, traces_sample_rate: 1.0, set_global: true)` returns the
+`TracerProvider`. It exports over OTLP/HTTP to `/v1/otlp/traces` with the `X-API-Key`
+header, installs the provider and the W3C trace context propagator globally (unless
+`set_global: false`), and uses a parent based sampler with the rule above. Call
+`provider.shutdown` before exiting. The opentelemetry gems are optional: requiring
+`logtide/opentelemetry` without them raises a `LoadError` that names what to add.
+
+With the preset on, logs captured inside an OpenTelemetry span carry its `trace_id` and
+`span_id`, and the Rack middleware does not start a second server span: it names the active
+OpenTelemetry span and adds the route and status code to it.
 
 ## Configuration options
 

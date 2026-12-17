@@ -47,12 +47,24 @@ module Logtide
       private
 
       def handle(hub, env, start, trace)
-        status, headers, body = @app.call(env)
-        finish(hub, env, status, duration_ms(start), trace)
-        [status, headers, body]
-      rescue Exception => e # rubocop:disable Lint/RescueException
-        on_error(hub, env, e, duration_ms(start), trace)
-        raise
+        begin
+          response = @app.call(env)
+        rescue Exception => e # rubocop:disable Lint/RescueException
+          closing(trace, :error) { on_error(hub, env, e, duration_ms(start), trace) }
+          raise
+        end
+        closing(trace) { finish(hub, env, response[0], duration_ms(start), trace) }
+        response
+      end
+
+      # Our own bookkeeping never changes the outcome of the request, and the
+      # span ends even when it fails (finishing twice is a no-op).
+      def closing(trace, status = nil)
+        yield
+      rescue StandardError
+        nil
+      ensure
+        trace.span&.finish(status)
       end
 
       def setup_scope(hub, env, otel)
@@ -130,7 +142,8 @@ module Logtide
         annotate(trace, env, route, status)
         trace.span&.record_exception(error)
         hub.capture_exception(error)
-        trace.span&.finish(:error)
+        # an error Rails answers with a 4xx (record not found, no route) is no server error
+        trace.span&.finish(status >= 500 ? :error : :ok)
       end
 
       # Names the server span and sets the route and status code. The route is

@@ -136,6 +136,32 @@ RSpec.describe Logtide::Rack::Middleware, "tracing" do # rubocop:disable RSpec/D
     expect(span["events"].map { |e| e["name"] }).to eq(["exception"])
   end
 
+  it "does not mark the span ERROR when Rails turns the exception into a 4xx" do
+    stub_const("ActionDispatch::ExceptionWrapper", Class.new { def self.status_code_for_exception(_name) = 404 })
+    app = ->(_e) { raise "no such record" }
+
+    expect { run(app, env_for("/posts/9")) }.to raise_error("no such record")
+    span = spans.fetch(0)
+    expect(span["status"]).to eq("code" => 1)
+    expect(span["events"].map { |e| e["name"] }).to eq(["exception"])
+  end
+
+  it "returns the response of the app when our own bookkeeping fails" do
+    middleware = described_class.new(->(_e) { [200, {}, ["ok"]] })
+    allow(middleware).to receive(:resolve_route).and_raise("telemetry bug")
+
+    expect(middleware.call(env_for("/x"))).to eq([200, {}, ["ok"]])
+    expect(spans.size).to eq(1)
+  end
+
+  it "re-raises the error of the app when our own bookkeeping fails" do
+    middleware = described_class.new(->(_e) { raise "app error" })
+    allow(middleware).to receive(:resolve_route).and_raise("telemetry bug")
+
+    expect { middleware.call(env_for("/x")) }.to raise_error("app error")
+    expect(spans.size).to eq(1)
+  end
+
   it "marks 5xx responses ERROR and leaves 4xx alone" do
     run(->(_e) { [503, {}, []] }, env_for("/a"))
     run(->(_e) { [404, {}, []] }, env_for("/b"))

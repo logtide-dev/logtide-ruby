@@ -39,7 +39,9 @@ Tracing update for the LogTide 1.9 trace explorer.
   still falls back to the path
 - An invalid `X-Trace-ID` is no longer used as the trace id. A valid 32 hex digit
   one (a dashed UUID too) still is
-- Escaping exceptions report the status Rails maps them to (a routing error is 404)
+- Escaping exceptions report the status Rails maps them to (a routing error is 404);
+  when that is a 4xx the span keeps the `exception` event but is not marked as an error
+- A failure in the middleware's own bookkeeping never changes the response of the app
 
 ## [1.0.0] - 2026-06-17
 

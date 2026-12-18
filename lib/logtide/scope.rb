@@ -7,7 +7,7 @@ module Logtide
   # (spec 004 section 4). Cloned per request so concurrent work never shares
   # mutable state.
   class Scope
-    attr_reader :tags, :user, :session_id, :extra, :trace_id, :span_id, :breadcrumbs, :span
+    attr_reader :tags, :user, :session_id, :extra, :trace_id, :span_id, :sampled, :tracestate, :breadcrumbs, :span
 
     def initialize(max_breadcrumbs: 100)
       @tags = {}
@@ -16,6 +16,8 @@ module Logtide
       @extra = {}
       @trace_id = nil
       @span_id = nil
+      @sampled = nil
+      @tracestate = nil
       @span = nil
       @breadcrumbs = BreadcrumbBuffer.new(max_breadcrumbs)
       @event_processors = []
@@ -51,9 +53,14 @@ module Logtide
       self
     end
 
-    def set_trace_context(trace_id, span_id)
+    # Sets a remote trace context (e.g. from an inbound traceparent). `span_id`
+    # is the remote parent, `sampled` the inbound flag (nil when unknown) and
+    # `tracestate` the inbound tracestate, kept as is.
+    def set_trace_context(trace_id, span_id, sampled: nil, tracestate: nil)
       @trace_id = trace_id
       @span_id = span_id
+      @sampled = sampled
+      @tracestate = tracestate
       self
     end
 

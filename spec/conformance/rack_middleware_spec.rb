@@ -4,10 +4,13 @@
 # C20 (scope isolation). Spec 004 section 6.
 RSpec.describe Logtide::Rack::Middleware do
   let(:batcher) { FakeBatcher.new }
+  let(:span_batcher) { FakeBatcher.new }
 
   before do
     config = Logtide::Configuration.new(dsn: "https://lp_k@h", service: "web")
-    Logtide.instance_variable_set(:@main_hub, Logtide::Hub.new(Logtide::Client.new(config, batcher: batcher)))
+    Logtide.instance_variable_set(:@main_hub,
+                                  Logtide::Hub.new(Logtide::Client.new(config, batcher: batcher,
+                                                                               span_batcher: span_batcher)))
   end
 
   after { Logtide.reset! }
@@ -26,6 +29,14 @@ RSpec.describe Logtide::Rack::Middleware do
     event = batcher.events.last
     expect(event["trace_id"]).to eq("a" * 32)
     expect(event["span_id"]).to match(/\A[a-f0-9]{16}\z/)
+  end
+
+  it "C15: parents the server span on the inbound span id" do
+    described_class.new(ok_app).call(env_for("/users", "HTTP_TRACEPARENT" => "00-#{"a" * 32}-#{"b" * 16}-01"))
+
+    span = span_batcher.events.last.to_otlp
+    expect(span["parentSpanId"]).to eq("b" * 16)
+    expect(batcher.events.last["span_id"]).to eq(span["spanId"])
   end
 
   it "generates a trace id when no traceparent is present" do
@@ -53,7 +64,7 @@ RSpec.describe Logtide::Rack::Middleware do
     expect(event["level"]).to eq("info")
     tags = event["metadata"]["tags"]
     expect(tags["http.method"]).to eq("GET")
-    expect(tags["http.route"]).to eq("/users")
+    expect(tags).not_to have_key("http.route")
     expect(tags["http.status_code"]).to eq("200")
     expect(tags).to have_key("duration_ms")
   end

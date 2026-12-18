@@ -3,6 +3,46 @@
 All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/) and this project follows SemVer.
 
+## [1.1.0] - 2026-12-17
+
+Tracing update for the LogTide 1.9 trace explorer.
+
+### Added
+- `Logtide::Rack::Middleware` now starts a real SERVER span per request. Logs and
+  manual spans created during the request point at it, and it is the root of the
+  trace unless a valid inbound `traceparent` supplies a parent
+- Span names are `{METHOD} {route}` (for example `GET /users/:id`), set after the
+  app ran, and `{METHOD}` when no route is known. The route comes from
+  `env["logtide.route"]`, Sinatra, or Rails (including engine mount points)
+- `Span#record_exception`, `Span#set_status`, `Span#set_name`, `Span#on_finish`
+  and `add_event(name, attributes)`; links and initial attributes on
+  `start_span(name, kind:, attributes:, links:, start_time:)`
+- `Logtide::Otel.configure_tracing` in `logtide/opentelemetry`: sets up the
+  OpenTelemetry SDK to export to LogTide (optional gems, clear error when missing).
+  With it the middleware uses the active OpenTelemetry span, and logs inside an
+  OpenTelemetry span carry its trace and span ids
+- Outgoing `tracestate` next to `traceparent` in `trace_propagation_headers`
+
+### Changed
+- The OTLP export sends the instrumentation scope (`logtide`, with the gem version);
+  events always carry an `attributes` list and non-finite floats are sent as strings
+- Sampling is decided once per trace by trace id (`ot=th:` tracestate for rates
+  between 0 and 1). Requests with an inbound `traceparent` follow its sampled flag,
+  where before it was ignored. `traces_sample_rate` no longer uses the `sampler:`
+  option of `Client`, which still drives log sampling
+- `Hub#start_span` without a block restores the previous active span when the span
+  finishes; with a block it records an escaping exception on the span. Without a
+  client it now yields an unsampled no-op span instead of nil
+- `Span#finish` without a status keeps an error status set earlier
+- The `http.route` tag is only set when a route is known (it used to fall back to
+  the raw path); the path is in the span's `http.target`. The request log message
+  still falls back to the path
+- An invalid `X-Trace-ID` is no longer used as the trace id. A valid 32 hex digit
+  one (a dashed UUID too) still is
+- Escaping exceptions report the status Rails maps them to (a routing error is 404);
+  when that is a 4xx the span keeps the `exception` event but is not marked as an error
+- A failure in the middleware's own bookkeeping never changes the response of the app
+
 ## [1.0.0] - 2026-06-17
 
 First release. Implements the LogTide SDK spec v1.0.

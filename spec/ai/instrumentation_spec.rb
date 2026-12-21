@@ -29,37 +29,55 @@ RSpec.describe "ai retries and other instrumentation" do
       end
     end
 
-    def call(**traces)
-      provider.reply_with(json: AIFixtures.message)
-      client = Anthropic::Client.new(api_key: "k", base_url: provider.url,
-                                     open_telemetry: { tracer_provider: tracer_provider, **traces })
-      Logtide.wrap_anthropic(client).messages.create(claude_ask)
+    def client
+      Anthropic::Client.new(api_key: "k", base_url: provider.url,
+                            open_telemetry: { tracer_provider: tracer_provider })
     end
 
-    it "would count the call twice if left on" do
-      call
+    before { provider.reply_with(json: AIFixtures.message) }
+
+    it "are off on the wrapped copy, so the call is counted once" do
+      Logtide.wrap_anthropic(client).messages.create(claude_ask)
+
+      expect(exporter.finished_spans).to be_empty
+      expect(spans.size).to eq(1)
+    end
+
+    it "stay on for the caller's own client" do
+      original = client
+      Logtide.wrap_anthropic(original)
+      original.messages.create(claude_ask)
+
+      expect(exporter.finished_spans.size).to eq(1)
+      expect(spans).to be_empty
+    end
+
+    it "stay on with keep_client_telemetry" do
+      Logtide.wrap_anthropic(client, keep_client_telemetry: true).messages.create(claude_ask)
 
       expect(exporter.finished_spans.size).to eq(1)
       expect(spans.size).to eq(1)
     end
 
-    it "are turned off per client, leaving ours" do
-      call(traces: { enabled: false })
+    it "stay on while the SDK is not initialised" do
+      wrapped = Logtide.wrap_anthropic(client)
+      Logtide.close
+      Logtide.reset!
+      wrapped.messages.create(claude_ask)
 
-      expect(exporter.finished_spans).to be_empty
-      expect(spans.size).to eq(1)
+      expect(exporter.finished_spans.size).to eq(1)
     end
 
-    it "are turned off by ANTHROPIC_OPEN_TELEMETRY=false" do
-      allow(ENV).to receive(:[]).and_call_original
-      allow(ENV).to receive(:[]).with("ANTHROPIC_OPEN_TELEMETRY").and_return("false")
-      allow(OpenTelemetry).to receive(:tracer_provider).and_return(tracer_provider)
-      provider.reply_with(json: AIFixtures.message)
-      client = Anthropic::Client.new(api_key: "k", base_url: provider.url)
-      Logtide.wrap_anthropic(client).messages.create(claude_ask)
+    it "are off for streams, threads and tool runners too" do
+      provider.reply_with(AIFixtures.message_stream, { json: AIFixtures.message })
+      wrapped = Logtide.wrap_anthropic(client)
+
+      wrapped.messages.stream(claude_ask).until_done
+      wrapped.beta.messages.thread(claude_ask.except(:messages)).send_message({ role: :user, content: "a" })
+      wrapped.beta.messages.tool_runner(claude_ask).each_message { nil }
 
       expect(exporter.finished_spans).to be_empty
-      expect(spans.size).to eq(1)
+      expect(spans.size).to eq(3)
     end
   end
 end

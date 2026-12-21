@@ -181,20 +181,22 @@ RSpec.describe "ai conversations and lazy helpers" do
 
     it "thread.send_message and thread.stream keep the conversation and parent of the thread" do
       provider.reply_with({ json: AIFixtures.message }, AIFixtures.message_stream(id: "msg_2"))
-      thread = made_inside { claude.beta.messages.thread(claude_ask.except(:messages)) }
-
-      thread.send_message({ role: :user, content: "a" })
-      thread.stream({ role: :user, content: "b" }).until_done
+      made_inside do
+        thread = claude.beta.messages.thread(claude_ask.except(:messages))
+        thread.send_message({ role: :user, content: "a" })
+        thread.stream({ role: :user, content: "b" }).until_done
+      end
 
       expect_two_calls_of_agent
     end
 
     it "the conversation of the send wins over the thread's, and a fork keeps it" do
       provider.reply_with(json: AIFixtures.message)
-      thread = made_inside { claude.beta.messages.thread(claude_ask.except(:messages)) }
-
-      Logtide.with_conversation("later") { thread.send_message({ role: :user, content: "a" }) }
-      thread.fork.send_message({ role: :user, content: "b" })
+      made_inside do
+        thread = claude.beta.messages.thread(claude_ask.except(:messages))
+        Logtide.with_conversation("later") { thread.send_message({ role: :user, content: "a" }) }
+        thread.fork.send_message({ role: :user, content: "b" })
+      end
 
       expect(conversations.compact).to eq(%w[later conv])
     end

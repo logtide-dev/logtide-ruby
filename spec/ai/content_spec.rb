@@ -14,7 +14,7 @@ RSpec.describe "ai content" do
      { role: :tool, tool_call_id: "call_1", content: "result #{AI_MARK}" }]
   end
 
-  describe "A06 tool calls" do
+  describe "tool calls" do
     it "OpenAI chat, plain and streamed" do
       first = AIFixtures.chat_tool_call(arguments: "").merge(index: 0)
       streamed = [AIFixtures.chunk({ role: "assistant", tool_calls: [first] }),
@@ -79,7 +79,7 @@ RSpec.describe "ai content" do
     end
   end
 
-  describe "A08 content off: the marker appears nowhere in the export" do
+  describe "content off: the marker appears nowhere in the export" do
     it "prompts, answers, tool arguments and results, both providers, plain and streamed" do
       provider.reply_with(
         { json: AIFixtures.chat(content: AI_MARK,
@@ -133,7 +133,7 @@ RSpec.describe "ai content" do
     end
   end
 
-  describe "A09 content on" do
+  describe "content on" do
     let(:png) { "iVBORw0KGgo" * 40 }
 
     it "messages in the OpenTelemetry shape, files replaced by type and size, URLs removed" do
@@ -239,7 +239,7 @@ RSpec.describe "ai content" do
     end
   end
 
-  describe "A14 manual helper" do
+  describe "manual helper" do
     it "gives up the oldest open calls beyond 1000, without exporting them" do
       calls = (0..1000).map { |i| Logtide.start_ai_call(model: "m#{i}") }
       calls.each(&:finish)

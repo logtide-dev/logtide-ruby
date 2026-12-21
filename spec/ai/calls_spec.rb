@@ -3,7 +3,7 @@
 RSpec.describe "ai calls" do
   include_context "with ai"
 
-  describe "A01 plain call" do
+  describe "plain call" do
     it "OpenAI chat: same result, one client span" do
       provider.reply_with(json: AIFixtures.chat)
       client = Logtide.wrap_openai(openai)
@@ -92,7 +92,7 @@ RSpec.describe "ai calls" do
     end
   end
 
-  describe "A05 provider error" do
+  describe "provider error" do
     it "OpenAI: the same error reaches the caller after one request" do
       provider.reply_with(AIFixtures.error(400))
       client = Logtide.wrap_openai(openai)
@@ -143,7 +143,7 @@ RSpec.describe "ai calls" do
     end
   end
 
-  describe "A07 cached tokens" do
+  describe "cached tokens" do
     let(:cached) do
       { input_tokens: 10, output_tokens: 4, cache_read_input_tokens: 100, cache_creation_input_tokens: 7 }
     end
@@ -192,7 +192,7 @@ RSpec.describe "ai calls" do
     end
   end
 
-  describe "A11 SDK not initialised" do
+  describe "SDK not initialised" do
     it "behaves like the client and records nothing" do
       Logtide.close
       Logtide.reset!
@@ -208,7 +208,7 @@ RSpec.describe "ai calls" do
     end
   end
 
-  describe "A12 the helper fails internally" do
+  describe "the helper fails internally" do
     before { provider.reply_with({ json: AIFixtures.chat }, AIFixtures.chat_stream, AIFixtures.error(400)) }
 
     def exercise(client)
@@ -251,7 +251,7 @@ RSpec.describe "ai calls" do
     end
   end
 
-  describe "A13 embeddings" do
+  describe "embeddings" do
     it "records input tokens and never the input" do
       provider.reply_with(json: AIFixtures.embeddings)
 

@@ -12,7 +12,7 @@ RSpec.describe "ai streams" do
     content(span, "output.messages").first["parts"].first["content"]
   end
 
-  describe "A02 to the end" do
+  describe "to the end" do
     it "OpenAI chat stream_raw, without adding stream options" do
       usage = { prompt_tokens: 9, completion_tokens: 2, total_tokens: 11 }
       provider.reply_with(AIFixtures.chat_stream(usage: usage))
@@ -92,7 +92,7 @@ RSpec.describe "ai streams" do
     end
   end
 
-  describe "A03 abandoned" do
+  describe "abandoned" do
     before { provider.reply_with(AIFixtures.chat_stream) }
 
     def expect_abandoned
@@ -174,7 +174,7 @@ RSpec.describe "ai streams" do
     end
   end
 
-  describe "A04 fails midway" do
+  describe "fails midway" do
     it "OpenAI: the provider's error event" do
       provider.reply_with(AIFixtures.failing(AIFixtures.chat_stream, keep: 2, openai: true))
 

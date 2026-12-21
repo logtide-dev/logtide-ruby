@@ -10,7 +10,7 @@ RSpec.describe "ai conversations and lazy helpers" do
     spans.map { |s| attrs(s)["gen_ai.conversation.id"] }
   end
 
-  describe "A10 conversation id across concurrent calls" do
+  describe "conversation id across concurrent calls" do
     before { provider.reply_with(json: AIFixtures.chat) }
 
     it "threads and fibers keep their own, and inherit it" do
@@ -70,7 +70,7 @@ RSpec.describe "ai conversations and lazy helpers" do
     end
   end
 
-  describe "A15 lazy helpers" do
+  describe "lazy helpers" do
     before do
       stub_const("WeatherInput", Class.new(Anthropic::BaseModel) { required :city, String })
       stub_const("Weather", Class.new(Anthropic::BaseTool) do

@@ -3,6 +3,17 @@
 All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/) and this project follows SemVer.
 
+## [1.2.0] - 2026-12-21
+
+Records calls to language models as spans.
+
+### Added
+- `Logtide.wrap_openai` and `Logtide.wrap_anthropic`: a copy of a client of the official
+  gems whose model calls are recorded, streams and tool runners included
+- `Logtide.start_ai_call` for other providers and for tool runs
+- `Logtide.with_conversation` to group calls into a conversation
+- Content capture is off by default (`capture_content: true` turns it on)
+
 ## [1.1.0] - 2026-12-17
 
 Tracing update for the LogTide 1.9 trace explorer.

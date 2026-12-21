@@ -27,6 +27,7 @@
 - **Retry with backoff** — exponential backoff with jitter; honours `Retry-After`
 - **Circuit breaker** to prevent cascading failures
 - **Bounded buffer** with a drop policy to cap memory; `flush`/`close` and a best-effort exit hook
+- **AI calls** recorded as spans, for the `openai` and `anthropic` gems or any provider
 - **W3C `traceparent`** inbound and outbound propagation
 - **Spans + OTLP export** with log/trace correlation, trace-id sampling and a SERVER span per request
 - **OpenTelemetry preset** (optional): `require "logtide/opentelemetry"`
@@ -182,6 +183,94 @@ generated.
 
 Behind a router that mounts your app under a prefix, place the middleware inside the
 mounted app so the prefix is part of the route.
+
+## AI calls
+
+Wrap the client of the official `openai` or `anthropic` gem and every model call it
+makes becomes a span that LogTide shows with its tokens, grouped by conversation. The
+gems are yours to install; the SDK never requires them.
+
+```ruby
+openai = Logtide.wrap_openai(OpenAI::Client.new)
+claude = Logtide.wrap_anthropic(Anthropic::Client.new)
+
+Logtide.with_conversation("ticket-4812") do
+  claude.messages.create(model: "claude-sonnet-5-6", max_tokens: 500,
+                         messages: [{ role: :user, content: "Where is my order?" }])
+
+  openai.chat.completions.stream_raw(model: "gpt-5", messages: history).each do |chunk|
+    print chunk.choices.first&.delta&.content
+  end
+end
+```
+
+The wrapped client is a copy of yours that behaves the same: same results, same errors,
+same streams. The original is not modified. Without an initialised SDK it records
+nothing. Chat completions, responses, completions and embeddings are recorded for
+`openai`, messages and beta messages for `anthropic`, together with their helpers:
+`stream`, `parse`, `run_tools`, `tool_runner` and message threads. Other endpoints
+(realtime, websockets, batches, assistants, managed agents) are not.
+
+Both wrappers take `capture_content:` (default `false`), `conversation_id:`,
+`provider:` (for compatible providers, such as Azure) and `scope:` (to make the calls
+children of that scope's span).
+
+With content off, no prompt, answer, system prompt, tool argument, tool result or
+provider error message is exported. With `capture_content: true` messages, system
+instructions and error messages are recorded, at most 10,240 characters per attribute.
+Images and files are replaced by their type and size and their URLs are removed; a URL
+written in ordinary text or in tool arguments stays. Embedding input is never recorded.
+
+### Streams
+
+A stream's span ends when it is read to the end, fails, or is left with `break`, `first`
+and the like. If you take an external enumerator (`stream.to_enum`, `stream.text`) and
+stop early, call `stream.close`: Ruby gives no other sign that you are done, and a call
+that is never closed is not exported.
+
+Token usage is recorded when the provider sends it. For streamed chat completions that
+means passing `stream_options: { include_usage: true }` yourself; the SDK does not add it.
+
+### Other providers and tools
+
+```ruby
+Logtide.start_ai_call(provider: "mistral", model: "mistral-large") do |call|
+  answer = mistral.chat(messages)
+  call.record_usage(input_tokens: answer.input_tokens, output_tokens: answer.output_tokens)
+  call.record_response(model: answer.model, finish_reasons: [answer.finish_reason])
+end
+
+# a tool your code runs
+Logtide.start_ai_call(operation: "execute_tool", tool_name: "weather") do |call|
+  forecast = weather(city)
+  call.record_response(tool_result: forecast)
+end
+```
+
+With a block the call is finished for you and an exception is recorded and raised again.
+Without one, call `finish` yourself. The handle has `record_usage`, `record_response`,
+`record_error` and `finish`; content (`input_messages:`, `system_instructions:`,
+`tool_arguments:`, `output_messages:`, `tool_result:`) is kept only with
+`capture_content: true`. Community gems such as `ruby-openai` are recorded this way.
+
+### The anthropic gem's own tracing
+
+When OpenTelemetry is loaded, the `anthropic` gem emits a span of its own for each
+call. If both reach LogTide the call is counted twice, so turn one off. To keep the
+spans of this SDK:
+
+```ruby
+Anthropic::Client.new(open_telemetry: { traces: { enabled: false } })
+```
+
+or set `ANTHROPIC_OPEN_TELEMETRY=false` (read only by clients built without
+`open_telemetry:`). To keep the gem's spans instead, do not wrap the client.
+
+### Good to know
+
+On Ruby 3.2 and later the conversation id is inherited by the threads and fibers started
+inside `with_conversation`; on 3.1 it stays in the fiber that set it. The official gems
+need Ruby 3.2 (`openai` 1.x needs 3.3); the manual helper works on every supported Ruby.
 
 ## OpenTelemetry
 

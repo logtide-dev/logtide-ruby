@@ -57,14 +57,15 @@ module Logtide
         [
           string_attribute("service.name", @resource[:service_name]),
           string_attribute("deployment.environment", @resource[:environment]),
-          string_attribute("service.version", @resource[:service_version])
+          string_attribute("service.version", @resource[:service_version]),
+          string_attribute("host.name", @resource[:host_name])
         ].compact
       end
 
       def string_attribute(key, value)
         return nil if value.nil?
 
-        { "key" => key, "value" => { "stringValue" => value.to_s } }
+        { "key" => key, "value" => { "stringValue" => Logtide::Text.readable(value.to_s) } }
       end
 
       def client

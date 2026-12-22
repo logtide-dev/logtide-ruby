@@ -196,7 +196,7 @@ module Logtide
 
       def error_details(error)
         details = { "exception.message" => Content.text(error.message) }
-        details["exception.stacktrace"] = Content.text(error.backtrace.join("\n")) if error.backtrace
+        details["exception.stacktrace"] = Content.text(error.backtrace.map { |l| Text.readable(l) }.join("\n")) if error.backtrace
         details
       end
 

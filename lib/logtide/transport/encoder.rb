@@ -55,7 +55,8 @@ module Logtide
         when Hash, Array then container(value, seen)
         when String then text(value)
         when Float then value.finite? ? value : value.to_s
-        when Integer, true, false, nil then value
+        when Integer then Logtide::Text.integer(value)
+        when true, false, nil then value
         else readable(value)
         end
       end
@@ -75,8 +76,7 @@ module Logtide
       end
 
       def text(string)
-        utf8 = string.encoding == Encoding::UTF_8 ? string : string.dup.force_encoding(Encoding::UTF_8)
-        utf8.scrub
+        Logtide::Text.readable(string)
       end
 
       def readable(value)

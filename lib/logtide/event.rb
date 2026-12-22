@@ -44,7 +44,7 @@ module Logtide
     def to_wire
       wire = {
         "time" => format_time(@time),
-        "service" => @service,
+        "service" => Text.readable(@service.to_s),
         "level" => @level,
         "message" => text_of(@message),
         "metadata" => build_metadata
@@ -74,9 +74,7 @@ module Logtide
     end
 
     def text_of(message)
-      return safe_to_s(message) unless message.is_a?(String)
-
-      message.valid_encoding? ? message : message.scrub
+      Text.readable(message.is_a?(String) ? message : safe_to_s(message))
     end
 
     def format_time(time)
@@ -89,20 +87,22 @@ module Logtide
       case value
       when Hash
         seen = guard_cycle(value, seen) or return "[Circular]"
-        value.each_with_object({}) { |(k, v), out| out[k.to_s] = sanitize(v, seen) }
+        value.each_with_object({}) { |(k, v), out| out[Text.of(k.to_s)] = sanitize(v, seen) }
       when Array
         seen = guard_cycle(value, seen) or return "[Circular]"
         value.map { |v| sanitize(v, seen) }
       when String
-        printable_string(value)
-      when Integer, Float, true, false, nil
+        Text.of(value)
+      when Integer
+        Text.integer(value)
+      when Float, true, false, nil
         value
       when Symbol
-        value.to_s
+        Text.of(value.to_s)
       when Time
         format_time(value)
       else
-        safe_to_s(value)
+        Text.of(safe_to_s(value))
       end
     end
 
@@ -111,14 +111,6 @@ module Logtide
       return nil if seen.key?(value) || seen.size >= MAX_DEPTH
 
       seen.dup.tap { |copy| copy[value] = true }
-    end
-
-    def printable_string(value)
-      if value.encoding == Encoding::BINARY || !value.valid_encoding?
-        "[binary #{value.bytesize} bytes]"
-      else
-        value
-      end
     end
 
     def safe_to_s(obj)

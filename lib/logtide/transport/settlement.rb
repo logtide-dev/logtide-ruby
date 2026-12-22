@@ -123,8 +123,11 @@ module Logtide
 
         def rejected(batch, status)
           @circuit_breaker.release
-          warn_auth_once(status)
-          log("non-retryable status #{status}, dropping #{batch.size} entries")
+          if [401, 403].include?(status)
+            log("authentication failed (#{status}); check the api key") if @auth_notice.first?
+          else
+            log("non-retryable status #{status}, dropping #{batch.size} entries")
+          end
           drop(batch.size)
         end
       end

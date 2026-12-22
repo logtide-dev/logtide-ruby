@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "auth_notice"
 require_relative "buffer"
 require_relative "encoder"
 require_relative "flushing"
@@ -45,7 +46,7 @@ module Logtide
       def initialize(sender:, metrics:, circuit_breaker:, retry_policy:, batch_size: 100,
                      max_buffer_size: 20_000, max_buffer_bytes: 16 * 1024 * 1024,
                      max_batch_bytes: 5 * 1024 * 1024, flush_interval: 5, flush_timeout: 10,
-                     clock: nil, worker: true, logger: nil)
+                     clock: nil, worker: true, logger: nil, auth_notice: AuthNotice.new)
         @sender = sender
         @metrics = metrics
         @circuit_breaker = circuit_breaker
@@ -59,7 +60,7 @@ module Logtide
         @threaded = worker
         @logger = logger
         @closed = false
-        @auth_warned = false
+        @auth_notice = auth_notice
         start_over
       end
 
@@ -223,14 +224,6 @@ module Logtide
         nil
       rescue ThreadError # capture from a signal handler
         nil
-      end
-
-      def warn_auth_once(status)
-        return unless [401, 403].include?(status)
-        return if @auth_warned
-
-        @auth_warned = true
-        log("authentication failed (#{status}); check the api key")
       end
 
       def log(message)

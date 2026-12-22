@@ -25,7 +25,7 @@ module Logtide
 
     # rubocop:disable-next Metrics/MethodLength
     def initialize(dsn: nil, api_url: nil, api_key: nil, service: nil,
-                   environment: "production", release: nil, server_name: nil,
+                   environment: nil, release: nil, server_name: nil,
                    batch_size: 100, flush_interval: 5, max_buffer_size: 20_000,
                    max_buffer_bytes: 16 * 1024 * 1024, max_batch_bytes: 5 * 1024 * 1024,
                    max_retries: 30, retry_delay: 1, max_backoff: 10, request_timeout: 30,
@@ -39,7 +39,7 @@ module Logtide
       @service = require_service(service)
       @environment = environment
       @release = release
-      @server_name = server_name || Socket.gethostname
+      @server_name = host_name(server_name)
 
       @batch_size = batch_size.clamp(1, 1000)
       @max_buffer_bytes = max_buffer_bytes
@@ -89,6 +89,14 @@ module Logtide
 
     def normalize_base_url(url)
       url.to_s.delete_suffix("/").delete_suffix(INGEST_SUFFIX)
+    end
+
+    # The given name, else the system's; nil for an empty one, to send none.
+    def host_name(given)
+      name = Text.utf8((given || Socket.gethostname).to_s)
+      name unless name.nil? || name.empty?
+    rescue SystemCallError, SocketError
+      nil
     end
 
     def require_service(service)

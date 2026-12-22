@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "logtide/version"
+require_relative "logtide/text"
 require_relative "logtide/error"
 require_relative "logtide/dsn"
 require_relative "logtide/configuration"

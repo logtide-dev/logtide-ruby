@@ -40,11 +40,11 @@ module Logtide
 
     def type_of(exception)
       name = exception.class.name
-      name.nil? || name.empty? ? "Exception" : name
+      name.nil? || name.empty? ? "Exception" : Text.readable(name)
     end
 
     def message_of(exception)
-      message = exception.message.to_s
+      message = Text.readable(exception.message.to_s)
       message.empty? ? type_of(exception) : message
     end
 
@@ -59,9 +59,10 @@ module Logtide
 
     def frame(location)
       path = location.absolute_path || location.path
+      path &&= Text.readable(path)
       {
         "file" => path,
-        "function" => location.label,
+        "function" => location.label && Text.readable(location.label),
         "line" => location.lineno,
         "metadata" => { "in_app" => in_app?(path) }
       }
@@ -77,7 +78,7 @@ module Logtide
       backtrace = exception.backtrace
       return nil unless backtrace
 
-      (["#{type_of(exception)}: #{message_of(exception)}"] + backtrace).join("\n")
+      (["#{type_of(exception)}: #{message_of(exception)}"] + backtrace.map { |line| Text.readable(line) }).join("\n")
     end
 
     def follow_cause?(cause, depth, seen)

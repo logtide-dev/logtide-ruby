@@ -257,14 +257,18 @@ module Logtide
         resource: {
           service_name: @configuration.service,
           environment: @configuration.environment,
-          service_version: @configuration.release
+          service_version: @configuration.release,
+          host_name: @configuration.server_name
         }
       )
       build_transport_batcher(sender: sender, metrics: @span_metrics)
     end
 
     def build_transport_batcher(sender:, metrics:)
-      Transport::Batcher.build(@configuration, sender: sender, metrics: metrics, logger: debug_logger)
+      # logs and spans share the key, and its one warning
+      @auth_notice ||= Transport::AuthNotice.new
+      Transport::Batcher.build(@configuration, sender: sender, metrics: metrics, logger: debug_logger,
+                                               auth_notice: @auth_notice)
     end
 
     def debug_logger

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "net/http"
+require "openssl"
 require "uri"
 require "json"
 require "zlib"
@@ -9,6 +10,7 @@ require "time"
 require "timeout"
 require_relative "../error"
 require_relative "../version"
+require_relative "encoder"
 
 module Logtide
   module Transport
@@ -19,6 +21,7 @@ module Logtide
     # The outcome of a single delivery attempt.
     Response = Struct.new(:status, :retry_after, keyword_init: true)
 
+    # What a request can fail with before an answer arrives.
     # Stateless HTTP sender: one POST per batch to the ingest endpoint
     # (spec 002 sections 1-4). Buffering, batching and retries live in the
     # Batcher; this class just speaks HTTP and never raises for HTTP status codes.
@@ -27,22 +30,35 @@ module Logtide
       USER_AGENT = "logtide-ruby/#{Logtide::VERSION}".freeze
 
       NETWORK_ERRORS = [
-        Errno::ECONNREFUSED, Errno::ECONNRESET, Errno::EHOSTUNREACH,
-        Errno::ENETUNREACH, Errno::ETIMEDOUT, Errno::EPIPE,
-        SocketError, Timeout::Error, EOFError, IOError
+        SystemCallError, SocketError, Timeout::Error, IOError, OpenSSL::SSL::SSLError,
+        Net::ProtocolError, Net::HTTPBadResponse, Zlib::Error
       ].freeze
 
-      def initialize(url:, api_key:, timeout: 10)
+      def self.retry_after(value)
+        return nil if value.nil? || value.empty?
+        return value.to_i if value.match?(/\A\d+\z/)
+
+        [(Time.httpdate(value) - Time.now).ceil, 0].max
+      rescue ArgumentError
+        nil
+      end
+
+      def initialize(url:, api_key:, timeout: 30)
         @uri = URI.parse(url)
         @api_key = api_key
         @timeout = timeout
       end
 
-      # Delivers the batch and returns a Response, or raises NetworkError.
+      def encode(entry)
+        Encoder.log_entry(entry)
+      end
+
+      # Delivers the batch (entries, or their JSON) and returns a Response, or
+      # raises NetworkError.
       def deliver(logs)
-        body = JSON.generate("logs" => logs)
-        response = client.request(build_request(body))
-        Response.new(status: response.code.to_i, retry_after: parse_retry_after(response["retry-after"]))
+        entries = logs.map { |entry| entry.is_a?(String) ? entry : encode(entry) }
+        response = client.request(build_request("{\"logs\":[#{entries.join(",")}]}"))
+        Response.new(status: response.code.to_i, retry_after: HTTP.retry_after(response["retry-after"]))
       rescue *NETWORK_ERRORS => e
         raise NetworkError, e.message
       end
@@ -78,16 +94,6 @@ module Logtide
         writer.write(data)
         writer.close
         io.string
-      end
-
-      def parse_retry_after(value)
-        return nil if value.nil? || value.empty?
-        return value.to_i if value.match?(/\A\d+\z/)
-
-        seconds = (Time.httpdate(value) - Time.now).ceil
-        seconds.positive? ? seconds : 0
-      rescue ArgumentError
-        nil
       end
     end
   end

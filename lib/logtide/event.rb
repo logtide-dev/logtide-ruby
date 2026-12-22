@@ -10,6 +10,8 @@ module Logtide
   # strips everything else, so all extra data is nested under metadata.
   class Event
     SDK_NAME = "logtide-ruby"
+    # Nesting beyond this is cut, like a cycle.
+    MAX_DEPTH = 80
 
     # Reserved metadata keys the SDK populates from structured inputs (003 section 3).
     # `sdk` is handled separately: a caller-provided value wins, so it is never
@@ -44,7 +46,7 @@ module Logtide
         "time" => format_time(@time),
         "service" => @service,
         "level" => @level,
-        "message" => @message,
+        "message" => text_of(@message),
         "metadata" => build_metadata
       }
       wire["trace_id"] = @trace_id if @trace_id
@@ -69,6 +71,12 @@ module Logtide
       # `sdk`: caller value wins, default stamp otherwise.
       metadata["sdk"] ||= { "name" => SDK_NAME, "version" => Logtide::VERSION }
       metadata
+    end
+
+    def text_of(message)
+      return safe_to_s(message) unless message.is_a?(String)
+
+      message.valid_encoding? ? message : message.scrub
     end
 
     def format_time(time)
@@ -100,7 +108,7 @@ module Logtide
 
     def guard_cycle(value, seen)
       seen ||= {}.compare_by_identity
-      return nil if seen.key?(value)
+      return nil if seen.key?(value) || seen.size >= MAX_DEPTH
 
       seen.dup.tap { |copy| copy[value] = true }
     end

@@ -247,7 +247,7 @@ RSpec.describe "transport through outages" do
     1500.times { |i| sdk.start_span("s#{i}").finish }
     sleep 0.2
     server.up
-    wait_until { server.received.size == 1500 }
+    wait_until { sdk.span_metrics[:logs_sent] == 1500 }
 
     expect(server.sizes.max).to be <= 1000
     expect(server.received.map { |s| s["name"] }).to eq((0...1500).map { |i| "s#{i}" })
@@ -339,16 +339,18 @@ RSpec.describe "transport through outages" do
   end
 
   describe "process exit" do
+    # the script times its own end, without the time Ruby takes to start
     def run_script(body)
       lib = File.expand_path("../../lib", __dir__)
       script = <<~RUBY
         require "logtide"
+        at_exit { $stdout.puts(Process.clock_gettime(Process::CLOCK_MONOTONIC) - $ended) }
         Logtide.init(api_url: ARGV[0], api_key: "lp_k", service: "x", flush_interval: 60, flush_timeout: 3)
         #{body}
+        $ended = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       RUBY
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      ok = system(RbConfig.ruby, "-I", lib, "-e", script, server.url)
-      [ok, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started]
+      output = IO.popen([RbConfig.ruby, "-I", lib, "-e", script, server.url], &:read)
+      [Process.last_status.success?, output.to_f]
     end
 
     it "sends what is left when a short script ends" do
@@ -363,7 +365,7 @@ RSpec.describe "transport through outages" do
       ok, took = run_script('Logtide.info("m1"); Logtide.start_span("job").finish')
 
       expect(ok).to be(true)
-      expect(took).to be < 6
+      expect(took).to be < 4
     end
   end
 
@@ -410,7 +412,7 @@ RSpec.describe "transport through outages" do
     it "T08: waits out Retry-After" do
       sender.outcome = -> { [429, 40] }
       batcher.enqueue({ "message" => "m" })
-      run(5.1)
+      run(5.3)
       expect(sender.attempts.size).to eq(1)
 
       sender.outcome = -> { 200 }

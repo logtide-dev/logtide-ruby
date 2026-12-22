@@ -116,7 +116,7 @@ RSpec.describe Logtide::Transport::Batcher do
     5.times { |i| batcher.enqueue(entry(100 + i)) } # 3 fit, the 2 oldest are dropped
     expect(wait_until { metrics.snapshot[:logs_dropped] == 2 }).to be(true)
 
-    gate.push(:go)
+    4.times { gate.push(:go) }
     batcher.close
     expect(metrics.snapshot[:logs_dropped]).to eq(2)
     expect(blocking.calls.flatten.map { |e| e["n"] }).to eq([0, 102, 103, 104])

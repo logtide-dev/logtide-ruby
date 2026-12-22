@@ -2,35 +2,99 @@
 
 module Logtide
   module Transport
-    # A bounded FIFO buffer (spec 002 section 5). When full it rejects the new
-    # entry (drop-newest); the caller records the drop. Thread-safe.
+    # Serialised entries waiting to be sent, bounded by count and bytes. Entries
+    # leave oldest first; batches to send again stay at the front with the same
+    # contents. When full the oldest go. Not thread-safe: the Batcher guards it.
     class Buffer
-      def initialize(max_size:)
+      # `splits` is shared by the halves of one refused batch.
+      Batch = Struct.new(:entries, :attempts, :splits, :unchecked) do
+        def size = entries.size
+      end
+
+      attr_reader :size, :bytes
+
+      def initialize(max_size:, max_bytes:)
         @max_size = max_size
-        @entries = []
-        @mutex = Mutex.new
+        @max_bytes = max_bytes
+        clear
       end
 
-      # Returns false when the buffer is full and the entry was dropped.
+      # Returns how many entries were dropped to make room.
       def push(entry)
-        @mutex.synchronize do
-          return false if @entries.size >= @max_size
+        @fresh << entry
+        @size += 1
+        @bytes += entry.bytesize
+        trim
+      end
 
-          @entries << entry
-          true
+      # Puts batches back at the front, in the order given.
+      def requeue(*batches)
+        @waiting.unshift(*batches)
+        batches.each do |batch|
+          @size += batch.size
+          @bytes += batch.entries.sum(&:bytesize)
         end
+        trim
       end
 
-      def drain(limit)
-        @mutex.synchronize { @entries.shift(limit) }
+      # The next batch: one waiting to be sent again, else the oldest entries
+      # that fit (always at least one).
+      def take(max_count, max_bytes)
+        batch = @waiting.shift || Batch.new(cut(max_count, max_bytes), 0, [0], false)
+        @size -= batch.size
+        @bytes -= batch.entries.sum(&:bytesize)
+        batch
       end
 
-      def size
-        @mutex.synchronize { @entries.size }
+      def retrying?
+        !@waiting.empty?
       end
 
       def empty?
-        @mutex.synchronize { @entries.empty? }
+        @size.zero?
+      end
+
+      # Returns how many entries there were.
+      def clear
+        dropped = @size.to_i
+        @waiting = []
+        @fresh = []
+        @size = 0
+        @bytes = 0
+        dropped
+      end
+
+      private
+
+      def cut(max_count, max_bytes)
+        count = 0
+        total = 0
+        while count < max_count && count < @fresh.size
+          total += @fresh[count].bytesize + 1 # and its comma
+          break if total > max_bytes && count.positive?
+
+          count += 1
+        end
+        @fresh.shift(count)
+      end
+
+      def trim
+        dropped = 0
+        while !empty? && (@size > @max_size || @bytes > @max_bytes)
+          @bytes -= oldest.bytesize
+          @size -= 1
+          dropped += 1
+        end
+        dropped
+      end
+
+      def oldest
+        batch = @waiting.first
+        return @fresh.shift unless batch
+
+        entry = batch.entries.shift
+        @waiting.shift if batch.entries.empty?
+        entry
       end
     end
   end

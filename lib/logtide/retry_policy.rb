@@ -1,12 +1,11 @@
 # frozen_string_literal: true
 
 module Logtide
-  # Decides whether a delivery failure is retryable and how long to wait
-  # (spec 002 section 6). Retryable: network errors and 408/429/5xx; never any
-  # other 4xx. Backoff is exponential with full jitter, never below the base.
+  # Decides whether a delivery failure is retryable and how long to wait.
+  # Retryable: network errors, 408, 429 and any 5xx; no other 4xx. The pause
+  # doubles up to `max_backoff`, with up to 20 % taken off at random and never
+  # less than the base.
   class RetryPolicy
-    RETRYABLE_STATUSES = [408, 429, 500, 502, 503, 504].freeze
-
     attr_reader :max_retries
 
     def initialize(base:, max_backoff:, max_retries:, rng: -> { rand })
@@ -17,7 +16,7 @@ module Logtide
     end
 
     def retryable_status?(status)
-      RETRYABLE_STATUSES.include?(status)
+      status == 408 || status == 429 || status.between?(500, 599)
     end
 
     # Seconds to wait before the next attempt. A server-provided Retry-After wins.
@@ -25,7 +24,7 @@ module Logtide
       return retry_after if retry_after
 
       capped = [@base * (2**attempt), @max_backoff].min
-      low = [@base, capped].min
+      low = [[capped * 0.8, @base].max, capped].min
       low + (@rng.call * (capped - low))
     end
   end

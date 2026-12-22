@@ -140,6 +140,10 @@ module Logtide
       current_hub.client&.metrics
     end
 
+    def get_span_metrics
+      current_hub.client&.span_metrics
+    end
+
     # Test/teardown seam: drop the bound hubs.
     def reset!
       Thread.current[:logtide_hub] = nil

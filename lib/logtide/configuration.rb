@@ -16,17 +16,20 @@ module Logtide
 
     attr_reader :api_url, :api_key, :service, :environment, :release, :server_name,
                 :batch_size, :flush_interval, :max_buffer_size, :max_retries,
+                :max_buffer_bytes, :max_batch_bytes, :request_timeout,
                 :retry_delay, :max_backoff, :circuit_breaker_threshold,
                 :circuit_breaker_reset, :flush_timeout, :max_breadcrumbs,
                 :sample_rate, :traces_sample_rate, :global_metadata,
                 :attach_stacktrace, :send_default_pii, :debug,
                 :before_send, :before_breadcrumb
 
+    # rubocop:disable-next Metrics/MethodLength, Metrics/AbcSize
     def initialize(dsn: nil, api_url: nil, api_key: nil, service: nil,
                    environment: "production", release: nil, server_name: nil,
-                   batch_size: 100, flush_interval: 5, max_buffer_size: 10_000,
-                   max_retries: 3, retry_delay: 1, max_backoff: 60,
-                   circuit_breaker_threshold: 5, circuit_breaker_reset: 30,
+                   batch_size: 100, flush_interval: 5, max_buffer_size: 20_000,
+                   max_buffer_bytes: 16 * 1024 * 1024, max_batch_bytes: 5 * 1024 * 1024,
+                   max_retries: 30, retry_delay: 1, max_backoff: 10, request_timeout: 30,
+                   circuit_breaker_threshold: 5, circuit_breaker_reset: 10,
                    flush_timeout: 10, max_breadcrumbs: 100,
                    sample_rate: 1.0, traces_sample_rate: 1.0,
                    global_metadata: nil, attach_stacktrace: true,
@@ -38,7 +41,10 @@ module Logtide
       @release = release
       @server_name = server_name || Socket.gethostname
 
-      @batch_size = batch_size
+      @batch_size = batch_size.clamp(1, 1000)
+      @max_buffer_bytes = max_buffer_bytes
+      @max_batch_bytes = max_batch_bytes
+      @request_timeout = request_timeout
       @flush_interval = flush_interval
       @max_buffer_size = max_buffer_size
       @max_retries = max_retries

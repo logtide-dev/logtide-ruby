@@ -311,7 +311,8 @@ Defaults follow the spec exactly (durations in seconds):
 
 | Option | Default |
 |--------|---------|
-| `environment` | `"production"` |
+| `environment` | not sent unless set |
+| `server_name` | the system host name (`""` sends none) |
 | `batch_size` | `100` |
 | `flush_interval` | `5` |
 | `max_buffer_size` | `20_000` |

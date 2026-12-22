@@ -31,6 +31,11 @@ Records calls to language models as spans.
 - New options `max_buffer_bytes`, `max_batch_bytes` and `request_timeout` (30 s), and
   `Logtide.get_span_metrics`
 
+- Text in binary strings (the host name, frame names, Rack values) is sent as text
+  instead of `[binary N bytes]`
+- Spans carry `host.name`, integers beyond 2^53 are sent as strings, a refused api key
+  is warned about once, and no `environment` is sent unless one was set
+
 ## [1.1.0] - 2026-12-17
 
 Tracing update for the LogTide 1.9 trace explorer.

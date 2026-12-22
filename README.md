@@ -294,7 +294,7 @@ provider = Logtide::Otel.configure_tracing(
 ```
 
 `Logtide::Otel.configure_tracing(service:, dsn: nil, api_url: nil, api_key: nil,
-environment: nil, release: nil, traces_sample_rate: 1.0, set_global: true)` returns the
+environment: nil, release: nil, hostname: nil, traces_sample_rate: 1.0, set_global: true)` returns the
 `TracerProvider`. It exports over OTLP/HTTP to `/v1/otlp/traces` with the `X-API-Key`
 header, installs the provider and the W3C trace context propagator globally (unless
 `set_global: false`), and uses a parent based sampler with the rule above. Call
@@ -312,7 +312,7 @@ Defaults follow the spec exactly (durations in seconds):
 | Option | Default |
 |--------|---------|
 | `environment` | not sent unless set |
-| `server_name` | the system host name (`""` sends none) |
+| `hostname` | the system host name (`""` sends none; `server_name` is its former name) |
 | `batch_size` | `100` |
 | `flush_interval` | `5` |
 | `max_buffer_size` | `20_000` |

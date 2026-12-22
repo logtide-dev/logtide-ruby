@@ -36,6 +36,9 @@ Records calls to language models as spans.
 - Spans carry `host.name`, integers beyond 2^53 are sent as strings, a refused api key
   is warned about once, and no `environment` is sent unless one was set
 
+- Logs carry the host name as `hostname`, and as `metadata.hostname` for older servers,
+  so they can be filtered by host. New option `hostname`; `server_name` still works
+
 ## [1.1.0] - 2026-12-17
 
 Tracing update for the LogTide 1.9 trace explorer.

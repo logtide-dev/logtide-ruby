@@ -44,6 +44,15 @@ RSpec.describe "OpenTelemetry preset", skip: (otel_missing ? "opentelemetry gems
     provider.shutdown
   end
 
+  it "sets host.name from hostname, and none for an empty one" do
+    named = build(hostname: "web-01")
+    unnamed = build(hostname: "")
+
+    expect(named.resource.attribute_enumerator.to_h).to include("host.name" => "web-01")
+    expect(unnamed.resource.attribute_enumerator.to_h).not_to have_key("host.name")
+    [named, unnamed].each(&:shutdown)
+  end
+
   it "exports to /v1/otlp/traces with the X-API-Key header" do
     build.shutdown
     expect(OpenTelemetry::Exporter::OTLP::Exporter).to have_received(:new)

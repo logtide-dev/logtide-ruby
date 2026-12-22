@@ -10,6 +10,8 @@ module Logtide
   # strips everything else, so all extra data is nested under metadata.
   class Event
     SDK_NAME = "logtide-ruby"
+    # The longest top-level `hostname` the server takes.
+    MAX_HOSTNAME = 255
     # Nesting beyond this is cut, like a cycle.
     MAX_DEPTH = 80
 
@@ -23,7 +25,7 @@ module Logtide
 
     def initialize(service:, level:, message:, metadata: nil, time: nil,
                    tags: nil, user: nil, breadcrumbs: nil, exception: nil,
-                   event_id: nil, release: nil, environment: nil, server_name: nil,
+                   event_id: nil, release: nil, environment: nil, server_name: nil, hostname: nil,
                    trace_id: nil, span_id: nil, session_id: nil)
       @service = service
       @level = level.to_s
@@ -35,6 +37,7 @@ module Logtide
         "exception" => exception, "event_id" => event_id, "release" => release,
         "environment" => environment, "server_name" => server_name
       }.compact
+      @hostname = hostname
       @trace_id = trace_id
       @span_id = span_id
       @session_id = session_id
@@ -49,6 +52,7 @@ module Logtide
         "message" => text_of(@message),
         "metadata" => build_metadata
       }
+      add_hostname(wire) if @hostname
       wire["trace_id"] = @trace_id if @trace_id
       wire["span_id"] = @span_id if @span_id
       wire["session_id"] = @session_id if @session_id
@@ -71,6 +75,14 @@ module Logtide
       # `sdk`: caller value wins, default stamp otherwise.
       metadata["sdk"] ||= { "name" => SDK_NAME, "version" => Logtide::VERSION }
       metadata
+    end
+
+    # At the top level for servers from 1.10, and in the metadata for older
+    # ones, which strip it. A `hostname` in the entry's own metadata wins.
+    def add_hostname(wire)
+      name = (wire["metadata"]["hostname"] ||= @hostname)
+      name = @hostname unless name.is_a?(String) && !name.empty?
+      wire["hostname"] = name[0, MAX_HOSTNAME]
     end
 
     def text_of(message)

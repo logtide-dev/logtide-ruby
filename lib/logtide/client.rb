@@ -155,7 +155,8 @@ module Logtide
         event_id: SecureRandom.hex(16),
         release: @configuration.release,
         environment: @configuration.environment,
-        server_name: @configuration.server_name,
+        server_name: @configuration.hostname,
+        hostname: @configuration.hostname,
         session_id: scope_value(scope, &:session_id),
         trace_id: trace_id || resolve_trace_id(scope),
         span_id: span_id || resolve_span_id(scope)
@@ -258,7 +259,7 @@ module Logtide
           service_name: @configuration.service,
           environment: @configuration.environment,
           service_version: @configuration.release,
-          host_name: @configuration.server_name
+          host_name: @configuration.hostname
         }
       )
       build_transport_batcher(sender: sender, metrics: @span_metrics)

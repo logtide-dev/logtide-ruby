@@ -43,7 +43,8 @@ RSpec.describe "what reaches the server" do
 
       logs, = sent(sdk)
 
-      expect(logs.first["metadata"]["server_name"]).to eq("web-01.lan")
+      expect(logs.first["hostname"]).to eq("web-01.lan")
+      expect(logs.first["metadata"]).to include("hostname" => "web-01.lan", "server_name" => "web-01.lan")
     end
 
     it "messages, keys and values of logs" do
@@ -90,23 +91,48 @@ RSpec.describe "what reaches the server" do
     end
   end
 
-  describe "host.name on spans" do
-    it "is a resource attribute when the host is known" do
-      sdk = client(server_name: "web-01")
-      sdk.start_span("op").finish
-      sdk.flush
-
-      expect(server.resource).to include("host.name" => "web-01")
-    end
-
-    it "is left out, with the log field, when the name is empty" do
-      sdk = client(server_name: "")
+  describe "the host name" do
+    def host_of(**options)
+      sdk = client(**options)
       sdk.start_span("op").finish
       sdk.capture_log("info", "m")
       logs, = sent(sdk)
+      [logs.first["hostname"], logs.first["metadata"]["hostname"], server.resource["host.name"]]
+    end
 
-      expect(server.resource).not_to have_key("host.name")
-      expect(logs.first["metadata"]).not_to have_key("server_name")
+    it "is the hostname option: top level and metadata of logs, host.name of spans" do
+      expect(host_of(hostname: "web-01")).to eq(%w[web-01 web-01 web-01])
+    end
+
+    it "takes server_name as an alias" do
+      expect(host_of(server_name: "old-01")).to eq(%w[old-01 old-01 old-01])
+    end
+
+    it "prefers hostname to server_name" do
+      expect(host_of(hostname: "web-01", server_name: "old-01")).to eq(%w[web-01 web-01 web-01])
+    end
+
+    [{ hostname: "" }, { server_name: "" }, { hostname: "", server_name: "old-01" }].each do |options|
+      it "is sent nowhere with #{options}" do
+        sdk = client(**options)
+        sdk.start_span("op").finish
+        sdk.capture_log("info", "m")
+        logs, = sent(sdk)
+
+        expect(logs.first).not_to have_key("hostname")
+        expect(logs.first["metadata"].keys).not_to include("hostname", "server_name")
+        expect(server.resource).not_to have_key("host.name")
+      end
+    end
+
+    it "lets an entry name another host, within 255 characters at the top level" do
+      sdk = client(hostname: "web-01")
+      sdk.capture_log("info", "m", { "hostname" => "h" * 300 })
+      logs, = sent(sdk)
+
+      expect(logs.first["hostname"]).to eq("h" * 255)
+      expect(logs.first["metadata"]["hostname"]).to eq("h" * 300)
+      expect(logs.first).to comply_with_wire_schema
     end
   end
 

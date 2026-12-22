@@ -14,7 +14,7 @@ module Logtide
     INGEST_SUFFIX = "/api/v1/ingest"
     OTLP_TRACES_SUFFIX = "/v1/otlp/traces"
 
-    attr_reader :api_url, :api_key, :service, :environment, :release, :server_name,
+    attr_reader :api_url, :api_key, :service, :environment, :release, :hostname,
                 :batch_size, :flush_interval, :max_buffer_size, :max_retries,
                 :max_buffer_bytes, :max_batch_bytes, :request_timeout,
                 :retry_delay, :max_backoff, :circuit_breaker_threshold,
@@ -25,7 +25,7 @@ module Logtide
 
     # rubocop:disable-next Metrics/MethodLength
     def initialize(dsn: nil, api_url: nil, api_key: nil, service: nil,
-                   environment: nil, release: nil, server_name: nil,
+                   environment: nil, release: nil, hostname: nil, server_name: nil,
                    batch_size: 100, flush_interval: 5, max_buffer_size: 20_000,
                    max_buffer_bytes: 16 * 1024 * 1024, max_batch_bytes: 5 * 1024 * 1024,
                    max_retries: 30, retry_delay: 1, max_backoff: 10, request_timeout: 30,
@@ -39,7 +39,7 @@ module Logtide
       @service = require_service(service)
       @environment = environment
       @release = release
-      @server_name = host_name(server_name)
+      @hostname = self.class.host_name(hostname.nil? ? server_name : hostname)
 
       @batch_size = batch_size.clamp(1, 1000)
       @max_buffer_bytes = max_buffer_bytes
@@ -62,6 +62,19 @@ module Logtide
       @debug = debug
       @before_send = before_send
       @before_breadcrumb = before_breadcrumb
+    end
+
+    # The given name, else the system's; nil for an empty one, to send none.
+    def self.host_name(given)
+      name = Text.utf8((given.nil? ? Socket.gethostname : given).to_s)
+      name unless name.nil? || name.empty?
+    rescue SystemCallError, SocketError
+      nil
+    end
+
+    # The former name of `hostname`.
+    def server_name
+      hostname
     end
 
     def ingest_url
@@ -89,14 +102,6 @@ module Logtide
 
     def normalize_base_url(url)
       url.to_s.delete_suffix("/").delete_suffix(INGEST_SUFFIX)
-    end
-
-    # The given name, else the system's; nil for an empty one, to send none.
-    def host_name(given)
-      name = Text.utf8((given || Socket.gethostname).to_s)
-      name unless name.nil? || name.empty?
-    rescue SystemCallError, SocketError
-      nil
     end
 
     def require_service(service)

@@ -26,7 +26,7 @@
 - **Automatic batching** with configurable size and interval
 - **Retry with backoff** — exponential backoff with jitter; honours `Retry-After`
 - **Circuit breaker** to prevent cascading failures
-- **Bounded buffer** with a drop policy to cap memory; `flush`/`close` and a best-effort exit hook
+- **Bounded buffer** that drops the oldest entries to cap memory; `flush`/`close` and a best-effort exit hook
 - **AI calls** recorded as spans, for the `openai` and `anthropic` gems or any provider
 - **W3C `traceparent`** inbound and outbound propagation
 - **Spans + OTLP export** with log/trace correlation, trace-id sampling and a SERVER span per request
@@ -314,11 +314,15 @@ Defaults follow the spec exactly (durations in seconds):
 | `environment` | `"production"` |
 | `batch_size` | `100` |
 | `flush_interval` | `5` |
-| `max_buffer_size` | `10_000` |
-| `max_retries` | `3` |
+| `max_buffer_size` | `20_000` |
+| `max_buffer_bytes` | `16 MiB` |
+| `max_batch_bytes` | `5 MiB` |
+| `max_retries` | `30` |
 | `retry_delay` | `1` |
 | `circuit_breaker_threshold` | `5` |
-| `circuit_breaker_reset` | `30` |
+| `circuit_breaker_reset` | `10` |
+| `max_backoff` | `10` |
+| `request_timeout` | `30` |
 | `flush_timeout` | `10` |
 | `max_breadcrumbs` | `100` |
 | `sample_rate` | `1.0` |
@@ -326,6 +330,24 @@ Defaults follow the spec exactly (durations in seconds):
 | `attach_stacktrace` | `true` |
 | `send_default_pii` | `false` |
 | `debug` | `false` |
+
+## When the server is unreachable
+
+Logs and spans are kept in memory and sent in order when it comes back. Nothing is
+dropped until a buffer is full (the oldest entries go first) or a batch has failed
+`max_retries + 1` times, about five minutes of outage. A batch the server refuses with
+`400` or `413` is split, so that only the bad entries are lost. Requests carry at most
+1000 entries and `max_batch_bytes`. `Logtide.get_metrics` and `Logtide.get_span_metrics`
+count what was sent and dropped.
+
+`flush` returns `true` when everything buffered was accepted. It and `close` take at most
+`flush_timeout`; what `close` cannot send is dropped and counted. The SDK closes itself
+when the process exits.
+
+A forked process (Puma or Unicorn workers, `fork` in Sidekiq or scripts) starts with
+empty buffers and its own sender, and what the parent had buffered stays with the parent.
+A process that ends with `exit!` or is killed sends nothing more: call `Logtide.flush`
+first.
 
 ## Development
 

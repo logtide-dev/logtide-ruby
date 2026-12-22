@@ -17,6 +17,20 @@ Records calls to language models as spans.
 - The `anthropic` gem's own spans are off on the wrapped copy (`keep_client_telemetry:`
   leaves them on)
 
+### Fixed
+- An outage no longer loses what was captured during it. An open circuit breaker keeps
+  the entries instead of dropping them, a failed batch stays at the front until it is
+  accepted, and a request never carries more than 1000 entries or 5 MiB
+- A `400` or `413` splits the batch, so only the refused entries are dropped
+- One entry that cannot be serialised no longer stops delivery, and capture never raises
+- Forked processes send with their own buffers and never repeat the parent's entries
+
+### Changed
+- Defaults: `max_buffer_size` 20,000, `max_retries` 30, `circuit_breaker_reset` 10 s,
+  `max_backoff` 10 s; the buffer drops the oldest entry when full
+- New options `max_buffer_bytes`, `max_batch_bytes` and `request_timeout` (30 s), and
+  `Logtide.get_span_metrics`
+
 ## [1.1.0] - 2026-12-17
 
 Tracing update for the LogTide 1.9 trace explorer.

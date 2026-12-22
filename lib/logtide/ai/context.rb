@@ -58,9 +58,13 @@ module Logtide
         end
       end
 
-      # Inside a message thread's call the conversation it was made in applies too.
+      # Inside a message thread's call the conversation it was made in applies
+      # too, unless the current context belongs to another request.
       def effective_conversation_id
-        conversation_id || captured&.token&.current
+        return conversation_id if conversation_id || !captured&.token
+
+        other_request = parent && parent[:trace_id] != captured.live_parent&.dig(:trace_id)
+        other_request ? nil : captured.token.current
       end
 
       # The parent of a new call: a tool runner's captured one, unless a span was
@@ -68,13 +72,22 @@ module Logtide
       def call_parent(scope = nil)
         held = captured
         now = parent(scope)
-        return now || held&.live_parent unless held&.pinned
+        return now == held.entry ? held.parent : now if held&.pinned
 
-        now == held.entry ? held.parent || now : now
+        now || thread_parent(held)
       end
 
       def captured
         Thread.current[CAPTURED]
+      end
+
+      # A context captured in part is not completed with another request's: the
+      # thread's span only goes with no conversation or with its own.
+      def thread_parent(held)
+        return nil unless held
+        return nil if conversation_id && conversation_id != held.token&.current
+
+        held.live_parent
       end
 
       def capture_runner(scope)

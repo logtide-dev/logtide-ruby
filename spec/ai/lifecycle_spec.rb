@@ -126,6 +126,35 @@ RSpec.describe "ai lifecycle" do
     end
   end
 
+  describe "which context wins" do
+    before { provider.reply_with(json: AIFixtures.message) }
+
+    it "a tool runner made outside any span stays a root when iterated inside one" do
+      provider.reply_with(*turns)
+      runner = claude.beta.messages.tool_runner(claude_ask.merge(tools: [Weather.new]))
+
+      Logtide.start_span("elsewhere") { runner.each_message { nil } }
+
+      expect(named("chat claude-test").map { |s| s["parentSpanId"] }).to eq([nil, nil])
+    end
+
+    it "a message thread's context is not mixed with another request's" do
+      Logtide.with_conversation("A") do
+        Logtide.start_span("first") do
+          thread = claude.beta.messages.thread(claude_ask.except(:messages))
+          Thread.new do
+            Logtide.current_hub = Logtide::Hub.new(Logtide.main_hub.client)
+            Logtide.with_conversation("B") { thread.send_message({ role: :user, content: "a" }) }
+          end.join
+        end
+      end
+
+      call = named("chat claude-test").first
+      expect(conversation(call)).to eq("B")
+      expect(call["parentSpanId"]).to be_nil
+    end
+  end
+
   describe "streams still open on close and at exit" do
     before { provider.reply_with(AIFixtures.chat_stream) }
 

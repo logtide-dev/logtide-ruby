@@ -59,9 +59,7 @@ module Logtide
         def tool_runner(...)
           runner = super
           Safe.run do
-            captured = Context.capture_runner(logtide_scope)
-            captured.conversation_id ||= logtide_captured&.token&.current
-            captured.parent ||= logtide_captured&.live_parent
+            captured = Context.with_thread(logtide_captured) { Context.capture_runner(logtide_scope) }
             Lazy.follow_runner(runner, captured)
           end
           runner

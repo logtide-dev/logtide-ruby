@@ -317,6 +317,16 @@ RSpec.describe "transport through outages" do
     expect(sdk.span_metrics[:logs_dropped]).to eq(1)
   end
 
+  it "marks its thread as safe to fork, for Puma" do
+    sdk = client
+    log(sdk, 1)
+
+    senders = Thread.list.select { |thread| thread.name == "logtide" }
+
+    expect(senders).not_to be_empty
+    expect(senders).to all(satisfy { |thread| thread.thread_variable_get(:fork_safe) })
+  end
+
   it "keeps capturing threads unblocked while a request hangs" do
     server.mode = :silent
     sdk = client(request_timeout: 2, batch_size: 1)

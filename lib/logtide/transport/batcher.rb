@@ -135,6 +135,9 @@ module Logtide
         return unless @threaded && !@stop && !@worker&.alive?
 
         @worker = Thread.new { run }
+        @worker.name = "logtide"
+        # a forked child starts its own: tells Puma not to warn about this one
+        @worker.thread_variable_set(:fork_safe, true)
       end
 
       def run

@@ -110,7 +110,7 @@ module Logtide
         def start_batch(origin)
           return if origin.equal?(@origin)
 
-          @refused_in_full += 1 if @origin && @origin.refused && !@origin.accepted
+          @refused_in_full += 1 if @origin&.refused && !@origin.accepted
           @origin = origin
         end
 

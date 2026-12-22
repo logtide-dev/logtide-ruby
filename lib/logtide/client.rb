@@ -73,6 +73,7 @@ module Logtide
     end
 
     # True when everything buffered was accepted by the server.
+    # rubocop:disable-next Naming/PredicateMethod
     def flush(timeout = @configuration.flush_timeout)
       drain(timeout, &:flush).all?
     end

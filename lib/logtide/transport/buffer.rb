@@ -7,7 +7,7 @@ module Logtide
     # contents. When full the oldest go. Not thread-safe: the Batcher guards it.
     class Buffer
       # What happened to one batch as first taken, shared by its halves.
-      Origin = Struct.new(:size, :splits, :accepted, :refused)
+      Origin = Struct.new(:entries_taken, :splits, :accepted, :refused)
 
       Batch = Struct.new(:items, :attempts, :origin, :unchecked) do
         def size = items.size

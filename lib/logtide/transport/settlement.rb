@@ -116,7 +116,7 @@ module Logtide
 
         # Refused in full, and big enough to say something about the backlog.
         def counts_as_refused?(origin)
-          return false unless origin && origin.size >= SMALLEST_COUNTED
+          return false unless origin && origin.entries_taken >= SMALLEST_COUNTED
 
           origin.refused && !origin.accepted
         end

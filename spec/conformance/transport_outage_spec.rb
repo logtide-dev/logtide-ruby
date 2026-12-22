@@ -408,6 +408,7 @@ RSpec.describe "transport through outages" do
     end
   end
 
+  # rubocop:disable-next RSpec/MultipleMemoizedHelpers
   describe "with a virtual clock" do
     let(:time) { [0.0] }
     let(:clock) { -> { time.first } }
@@ -445,7 +446,7 @@ RSpec.describe "transport through outages" do
     def run(seconds, per_second: 0)
       (seconds * 10).round.times do
         (per_second / 10).times { |i| batcher.enqueue({ "message" => "m#{time.first}-#{i}" }) }
-        nil while batcher.step
+        nil while batcher.send_due?
         time[0] += 0.1
       end
     end

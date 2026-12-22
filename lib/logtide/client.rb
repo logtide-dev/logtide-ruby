@@ -74,7 +74,7 @@ module Logtide
 
     # True when everything buffered was accepted by the server.
     def flush(timeout = @configuration.flush_timeout)
-      drain(timeout, &:flush)
+      drain(timeout, &:flush).all?
     end
 
     def close(timeout = @configuration.flush_timeout)
@@ -129,15 +129,15 @@ module Logtide
       nil
     end
 
-    # Logs and spans are sent side by side, under one deadline.
-    def drain(timeout, stop: false)
+    # Logs and spans are sent side by side, under one deadline. One result each.
+    def drain(timeout, stop: false, &each_one)
       batchers = [@batcher, @span_batcher]
-      return batchers.map { |batcher| yield(batcher) }.all? unless batchers.all?(Transport::Batcher)
+      return batchers.map(&each_one) unless batchers.all?(Transport::Batcher)
 
       flushes = batchers.map { |batcher| batcher.begin_flush(timeout) }
       results = batchers.zip(flushes).map { |batcher, flush| batcher.await(flush) }
       batchers.zip(flushes).each { |batcher, flush| batcher.shutdown(flush.deadline) } if stop
-      results.all?
+      results
     end
 
     def build_event(level:, message:, metadata:, scope:, exception:, trace_id:, span_id:, time:)

@@ -23,7 +23,7 @@ module Logtide
                 :attach_stacktrace, :send_default_pii, :debug,
                 :before_send, :before_breadcrumb
 
-    # rubocop:disable-next Metrics/MethodLength, Metrics/AbcSize
+    # rubocop:disable-next Metrics/MethodLength
     def initialize(dsn: nil, api_url: nil, api_key: nil, service: nil,
                    environment: "production", release: nil, server_name: nil,
                    batch_size: 100, flush_interval: 5, max_buffer_size: 20_000,

@@ -21,7 +21,7 @@ RSpec.describe Logtide::Transport::Buffer do
     subject.push("b")
 
     expect(subject.push("c")).to eq(1)
-    expect(subject.take(10, 1000).entries).to eq(%w[b c])
+    expect(subject.take(10, 1000).items).to eq(%w[b c])
   end
 
   it "drops the oldest beyond the byte limit" do
@@ -30,16 +30,16 @@ RSpec.describe Logtide::Transport::Buffer do
     subject.push("bbbb")
 
     expect(subject.push("cccc")).to eq(1)
-    expect(subject.take(10, 1000).entries).to eq(%w[bbbb cccc])
+    expect(subject.take(10, 1000).items).to eq(%w[bbbb cccc])
   end
 
   it "takes batches in order within the count and byte limits" do
     subject = buffer
     %w[a b c d].each { |e| subject.push(e) }
 
-    expect(subject.take(2, 1000).entries).to eq(%w[a b])
-    expect(subject.take(10, 1).entries).to eq(%w[c])
-    expect(subject.take(10, 1000).entries).to eq(%w[d])
+    expect(subject.take(2, 1000).items).to eq(%w[a b])
+    expect(subject.take(10, 1).items).to eq(%w[c])
+    expect(subject.take(10, 1000).items).to eq(%w[d])
     expect(subject).to be_empty
   end
 end

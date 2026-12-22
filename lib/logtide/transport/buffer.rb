@@ -9,8 +9,8 @@ module Logtide
       # What happened to one batch as first taken, shared by its halves.
       Origin = Struct.new(:splits, :accepted, :refused)
 
-      Batch = Struct.new(:entries, :attempts, :origin, :unchecked) do
-        def size = entries.size
+      Batch = Struct.new(:items, :attempts, :origin, :unchecked) do
+        def size = items.size
       end
 
       attr_reader :size, :bytes
@@ -34,7 +34,7 @@ module Logtide
         @waiting.unshift(*batches)
         batches.each do |batch|
           @size += batch.size
-          @bytes += batch.entries.sum(&:bytesize)
+          @bytes += batch.items.sum(&:bytesize)
         end
         trim
       end
@@ -44,7 +44,7 @@ module Logtide
       def take(max_count, max_bytes)
         batch = @waiting.shift || Batch.new(cut(max_count, max_bytes), 0, Origin.new(0, false, false), false)
         @size -= batch.size
-        @bytes -= batch.entries.sum(&:bytesize)
+        @bytes -= batch.items.sum(&:bytesize)
         batch
       end
 
@@ -94,8 +94,8 @@ module Logtide
         batch = @waiting.first
         return @fresh.shift unless batch
 
-        entry = batch.entries.shift
-        @waiting.shift if batch.entries.empty?
+        entry = batch.items.shift
+        @waiting.shift if batch.items.empty?
         entry
       end
     end

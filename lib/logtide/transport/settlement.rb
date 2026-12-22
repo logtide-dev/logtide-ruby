@@ -17,7 +17,7 @@ module Logtide
         end
 
         def attempt(batch)
-          @sender.deliver(batch.entries)
+          @sender.deliver(batch.items)
         rescue StandardError => e
           log("request failed: #{e.message}")
           nil
@@ -82,7 +82,7 @@ module Logtide
           return drop_unsplit(batch, status) if unsplittable?(batch)
 
           batch.origin.splits += 1
-          halves = batch.entries.each_slice((batch.size / 2.0).ceil)
+          halves = batch.items.each_slice((batch.size / 2.0).ceil)
           overflow(@buffer.requeue(*halves.map { |half| Buffer::Batch.new(half, 0, batch.origin, false) }))
         end
 

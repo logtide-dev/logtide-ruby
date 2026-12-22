@@ -40,7 +40,7 @@ module Logtide
         )
       end
 
-      # `clock` and `worker: false` let tests drive the dispatcher with `step`.
+      # `clock` and `worker: false` let tests drive the dispatcher with `send_due?`.
       def initialize(sender:, metrics:, circuit_breaker:, retry_policy:, batch_size: 100,
                      max_buffer_size: 20_000, max_buffer_bytes: 16 * 1024 * 1024,
                      max_batch_bytes: 5 * 1024 * 1024, flush_interval: 5, flush_timeout: 10,
@@ -77,7 +77,7 @@ module Logtide
       end
 
       # Sends one batch if one is due. The worker thread does this on its own.
-      def step
+      def send_due?
         after_fork
         batch = @mutex.synchronize { pick }
         return false unless batch

@@ -24,7 +24,7 @@ module Logtide
       return retry_after if retry_after
 
       capped = [@base * (2**attempt), @max_backoff].min
-      low = [[capped * 0.8, @base].max, capped].min
+      low = (capped * 0.8).clamp([@base, capped].min, capped)
       low + (@rng.call * (capped - low))
     end
   end

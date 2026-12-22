@@ -13,6 +13,9 @@ Records calls to language models as spans.
 - `Logtide.start_ai_call` for other providers and for tool runs
 - `Logtide.with_conversation` to group calls into a conversation
 - Content capture is off by default (`capture_content: true` turns it on)
+- Streams still open when the SDK closes are exported with what they received
+- The `anthropic` gem's own spans are off on the wrapped copy (`keep_client_telemetry:`
+  leaves them on)
 
 ## [1.1.0] - 2026-12-17
 

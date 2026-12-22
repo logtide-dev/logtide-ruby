@@ -1,32 +1,45 @@
 # frozen_string_literal: true
 
 # Conformance: C12 (buffer cap).
-# Spec 002 section 5 - bounded buffer, drop-newest when full.
+# Spec 002 section 5 - bounded by count and bytes, the oldest dropped first.
 RSpec.describe Logtide::Transport::Buffer do
+  def buffer(max_size: 10, max_bytes: 1000)
+    described_class.new(max_size: max_size, max_bytes: max_bytes)
+  end
+
   it "accepts entries up to the cap and reports size" do
-    buffer = described_class.new(max_size: 3)
+    subject = buffer(max_size: 3)
 
-    expect(buffer.push("a")).to be(true)
-    expect(buffer.push("b")).to be(true)
-    expect(buffer.size).to eq(2)
+    expect(subject.push("a")).to eq(0)
+    expect(subject.push("b")).to eq(0)
+    expect(subject.size).to eq(2)
   end
 
-  it "C12: drops the newest entry when full and reports the drop" do
-    buffer = described_class.new(max_size: 2)
-    buffer.push("a")
-    buffer.push("b")
+  it "C12: drops the oldest entry when full and reports the drop" do
+    subject = buffer(max_size: 2)
+    subject.push("a")
+    subject.push("b")
 
-    expect(buffer.push("c")).to be(false)
-    expect(buffer.size).to eq(2)
-    expect(buffer.drain(10)).to eq(%w[a b])
+    expect(subject.push("c")).to eq(1)
+    expect(subject.take(10, 1000).entries).to eq(%w[b c])
   end
 
-  it "drains up to a limit in FIFO order" do
-    buffer = described_class.new(max_size: 10)
-    %w[a b c d].each { |e| buffer.push(e) }
+  it "drops the oldest beyond the byte limit" do
+    subject = buffer(max_bytes: 10)
+    subject.push("aaaa")
+    subject.push("bbbb")
 
-    expect(buffer.drain(2)).to eq(%w[a b])
-    expect(buffer.drain(10)).to eq(%w[c d])
-    expect(buffer).to be_empty
+    expect(subject.push("cccc")).to eq(1)
+    expect(subject.take(10, 1000).entries).to eq(%w[bbbb cccc])
+  end
+
+  it "takes batches in order within the count and byte limits" do
+    subject = buffer
+    %w[a b c d].each { |e| subject.push(e) }
+
+    expect(subject.take(2, 1000).entries).to eq(%w[a b])
+    expect(subject.take(10, 1).entries).to eq(%w[c])
+    expect(subject.take(10, 1000).entries).to eq(%w[d])
+    expect(subject).to be_empty
   end
 end

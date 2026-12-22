@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "json"
+
 # Records delivered batches and replies from a scripted queue.
 # A scripted entry may be an Integer status, :network (raises NetworkError),
 # a Response, or nil (defaults to 200).
@@ -15,7 +17,7 @@ class FakeSender
   end
 
   def deliver(batch)
-    @mutex.synchronize { @calls << batch.map(&:dup) }
+    @mutex.synchronize { @calls << batch.map { |e| JSON.parse(e) } }
     materialize(@mutex.synchronize { @responses.shift })
   end
 
@@ -44,7 +46,7 @@ class BlockingSender
   end
 
   def deliver(batch)
-    @mutex.synchronize { @calls << batch.map(&:dup) }
+    @mutex.synchronize { @calls << batch.map { |e| JSON.parse(e) } }
     @gate.pop
     Logtide::Transport::Response.new(status: 200)
   end

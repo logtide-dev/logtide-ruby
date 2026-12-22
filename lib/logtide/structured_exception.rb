@@ -4,7 +4,7 @@ require "rbconfig"
 
 module Logtide
   # Serialises a Ruby exception into the StructuredException wire shape
-  # (spec 003 section 4): type, message, language, stacktrace (outermost first),
+  # (spec 003 section 4): type, message, language, stacktrace (innermost first),
   # the cause chain (capped at 10, cycle-safe) and an optional raw trace.
   module StructuredException
     LANGUAGE = "ruby"
@@ -52,9 +52,9 @@ module Logtide
       locations = exception.backtrace_locations
       return [] unless locations
 
-      # Ruby backtraces are innermost-first; the wire format wants outermost
-      # first, and truncation keeps the outermost frames (003 section 4).
-      locations.reverse.first(MAX_FRAMES).map { |location| frame(location) }
+      # Innermost first, the raising line at index 0: Ruby's own order and the
+      # wire format's. Truncation drops the outermost frames (003 section 4).
+      locations.first(MAX_FRAMES).map { |location| frame(location) }
     end
 
     def frame(location)

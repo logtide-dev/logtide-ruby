@@ -26,16 +26,16 @@ Records calls to language models as spans.
 - Forked processes send with their own buffers and never repeat the parent's entries
 
 ### Changed
+- Errors are grouped by where they were raised: stack frames are sent innermost first and
+  the innermost 100 are kept, so existing groups are made anew once after the upgrade
 - Defaults: `max_buffer_size` 20,000, `max_retries` 30, `circuit_breaker_reset` 10 s,
   `max_backoff` 10 s; the buffer drops the oldest entry when full
 - New options `max_buffer_bytes`, `max_batch_bytes` and `request_timeout` (30 s), and
   `Logtide.get_span_metrics`
-
 - Text in binary strings (the host name, frame names, Rack values) is sent as text
   instead of `[binary N bytes]`
 - Spans carry `host.name`, integers beyond 2^53 are sent as strings, a refused api key
   is warned about once, and no `environment` is sent unless one was set
-
 - Logs carry the host name as `hostname`, and as `metadata.hostname` for older servers,
   so they can be filtered by host. New option `hostname`; `server_name` still works
 

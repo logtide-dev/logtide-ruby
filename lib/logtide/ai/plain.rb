@@ -26,6 +26,8 @@ module Logtide
         return plain(value.to_h, depth + 1) if value.respond_to?(:to_h)
 
         { "type" => "object" }
+      rescue StandardError
+        { "type" => "object" }
       end
     end
   end

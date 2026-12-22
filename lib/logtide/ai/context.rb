@@ -4,51 +4,128 @@ module Logtide
   module AI
     # Which conversation and parent span a call belongs to.
     module Context
-      # Captured when a lazy helper is created, for the requests it sends later.
-      # A pinned parent wins over the span active when the request leaves.
-      Captured = Struct.new(:conversation_id, :parent, :pinned)
+      # Held by a lazy helper for the requests it sends later. A tool runner's is
+      # pinned: it has the conversation and parent of where it was made. A
+      # message thread's only lasts as long as the block and span it was made in.
+      Captured = Struct.new(:conversation_id, :token, :parent, :span, :pinned, :entry) do
+        def live_parent
+          parent unless span&.finished?
+        end
+      end
+
+      # One `with_conversation` block. Fibers and threads started inside keep the
+      # token, which stops being valid when the block exits.
+      Token = Struct.new(:id, :open, :outer) do
+        def current
+          open ? id : outer&.current
+        end
+      end
 
       CONVERSATION = :logtide_ai_conversation
       CAPTURED = :logtide_ai_captured
+      OUTSIDE = :logtide_ai_outside
       ATTEMPTS = :logtide_ai_attempts
       # Fiber storage (Ruby 3.2) is inherited by new fibers and threads.
       STORE = Fiber.respond_to?(:[]) ? Fiber : Thread.current.class
 
       module_function
 
-      def conversation_id
+      def token
         STORE == Fiber ? Fiber[CONVERSATION] : Thread.current[CONVERSATION]
       end
 
-      def conversation_id=(id)
+      def token=(token)
         if STORE == Fiber
-          Fiber[CONVERSATION] = id
+          Fiber[CONVERSATION] = token
         else
-          Thread.current[CONVERSATION] = id
+          Thread.current[CONVERSATION] = token
         end
       end
 
-      # Inside a lazy helper the conversation it was made in applies too.
-      def effective_conversation_id
-        conversation_id || captured&.conversation_id
+      def conversation_id
+        token&.current
       end
 
-      # The parent of a new call: a helper's captured one first when pinned.
+      def with_conversation(id)
+        previous = token
+        mine = Token.new(id.to_s, true, previous) unless id.nil? || id.to_s.empty?
+        self.token = mine if mine
+        begin
+          yield
+        ensure
+          mine&.open = false
+          self.token = previous
+        end
+      end
+
+      # Inside a message thread's call the conversation it was made in applies too.
+      def effective_conversation_id
+        conversation_id || captured&.token&.current
+      end
+
+      # The parent of a new call: a tool runner's captured one, unless a span was
+      # started since its step began; else the current one, else a thread's.
       def call_parent(scope = nil)
         held = captured
-        return held.parent if held&.pinned && held.parent
+        now = parent(scope)
+        return now || held&.live_parent unless held&.pinned
 
-        parent(scope) || held&.parent
+        now == held.entry ? held.parent || now : now
+      end
+
+      def captured
+        Thread.current[CAPTURED]
+      end
+
+      def capture_runner(scope)
+        Captured.new(effective_conversation_id, nil, call_parent(scope), nil, true)
+      end
+
+      def capture_thread(scope)
+        span = Logtide.current_hub.current_scope.span
+        Captured.new(nil, token, (parent(scope) if span), span, false)
+      end
+
+      # A message thread's call. The outermost helper wins: a tool runner over
+      # the thread it sends through.
+      def with_thread(held)
+        return yield if captured
+
+        begin
+          Thread.current[CAPTURED] = held
+          yield
+        ensure
+          Thread.current[CAPTURED] = nil
+        end
+      end
+
+      # One step of a tool runner, in the context it was made in.
+      def within(held)
+        return yield unless held
+
+        before = [captured, token, Thread.current[OUTSIDE]]
+        mine = held.conversation_id && Token.new(held.conversation_id, true, nil)
+        begin
+          Thread.current[OUTSIDE] = before
+          Thread.current[CAPTURED] = held.dup.tap { |copy| copy.entry = parent }
+          self.token = mine
+          yield
+        ensure
+          mine&.open = false
+          Thread.current[CAPTURED], self.token, Thread.current[OUTSIDE] = before
+        end
       end
 
       # Runs the application's own code from inside a helper, without its context.
       def outside
-        previous = Thread.current[CAPTURED]
+        return yield unless Thread.current[OUTSIDE]
+
+        inside = [captured, token]
         begin
-          Thread.current[CAPTURED] = nil
+          Thread.current[CAPTURED], self.token = Thread.current[OUTSIDE]
           yield
         ensure
-          Thread.current[CAPTURED] = previous
+          Thread.current[CAPTURED], self.token = inside
         end
       end
 
@@ -69,36 +146,6 @@ module Logtide
 
         counter[0] += 1
         counter[0] - 1
-      end
-
-      def with_conversation(id)
-        previous = conversation_id
-        self.conversation_id = id.to_s unless id.nil? || id.to_s.empty?
-        begin
-          yield
-        ensure
-          self.conversation_id = previous
-        end
-      end
-
-      def captured
-        Thread.current[CAPTURED]
-      end
-
-      # The outermost helper wins: a tool runner over the thread it sends through.
-      def with_captured(captured)
-        return yield if Thread.current[CAPTURED]
-
-        begin
-          Thread.current[CAPTURED] = captured
-          yield
-        ensure
-          Thread.current[CAPTURED] = nil
-        end
-      end
-
-      def capture(scope, pinned:)
-        Captured.new(effective_conversation_id, call_parent(scope), pinned)
       end
 
       # The span a new call is a child of, as trace context: the given scope's,

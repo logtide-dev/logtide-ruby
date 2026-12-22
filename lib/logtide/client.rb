@@ -75,6 +75,7 @@ module Logtide
     end
 
     def close(timeout = @configuration.flush_timeout)
+      AI::Call.finish_open(self) if defined?(AI::Call)
       @batcher.close(timeout)
       @span_batcher&.close(timeout)
     end

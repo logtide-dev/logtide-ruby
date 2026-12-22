@@ -31,7 +31,7 @@ module Logtide
 
       def request_content(endpoint, body)
         case endpoint
-        when :chat then { input_messages: list(body["messages"]).map { |message| chat_message(message) } }
+        when :chat then { input_messages: each_safely(body["messages"]) { |message| chat_message(message) } }
         when :completion then { input_messages: prompt(body["prompt"]) }
         when :responses then responses_request(body)
         else {} # the input of an embedding is never recorded
@@ -45,7 +45,7 @@ module Logtide
 
       def responses_request(body)
         input = body["input"]
-        messages = input.is_a?(String) ? prompt(input) : list(input).map { |item| item(item) }
+        messages = input.is_a?(String) ? prompt(input) : each_safely(input) { |item| item(item) }
         out = { input_messages: messages }
         out[:system_instructions] = Content.text_parts(body["instructions"]) if body["instructions"]
         out
@@ -62,8 +62,8 @@ module Logtide
       end
 
       def chat_response(call, data)
-        usage = data["usage"] || {}
-        details = usage["prompt_tokens_details"] || {}
+        usage = hash(data["usage"])
+        details = hash(usage["prompt_tokens_details"])
         call.record_usage(input_tokens: usage["prompt_tokens"], output_tokens: usage["completion_tokens"],
                           cache_read_input_tokens: details["cached_tokens"],
                           cache_write_input_tokens: details["cache_write_tokens"])
@@ -74,7 +74,7 @@ module Logtide
       end
 
       def outputs(choices)
-        choices.filter_map do |choice|
+        each_safely(choices) do |choice|
           message = choice["message"] || (choice["text"] && { "content" => choice["text"] })
           next unless message
 
@@ -86,8 +86,8 @@ module Logtide
       end
 
       def responses_response(call, data)
-        usage = data["usage"] || {}
-        details = usage["input_tokens_details"] || {}
+        usage = hash(data["usage"])
+        details = hash(usage["input_tokens_details"])
         call.record_usage(input_tokens: usage["input_tokens"], output_tokens: usage["output_tokens"],
                           cache_read_input_tokens: details["cached_tokens"],
                           cache_write_input_tokens: details["cache_write_tokens"])
@@ -106,7 +106,7 @@ module Logtide
       end
 
       def answer(data, reason)
-        parts = list(data["output"]).flat_map { |entry| item(entry)["parts"] }
+        parts = each_safely(data["output"]) { |entry| item(entry)["parts"] }.flatten(1)
         return [] if parts.empty?
 
         [{ "role" => "assistant", "parts" => parts, "finish_reason" => reason }.compact]
@@ -126,8 +126,17 @@ module Logtide
         value.is_a?(Array) ? value.compact : []
       end
 
+      # A value of an unexpected shape is left out, not the ones around it.
+      def each_safely(value)
+        list(value).filter_map { |entry| Safe.run { yield entry } }
+      end
+
+      def hash(value)
+        value.is_a?(Hash) ? value : {}
+      end
+
       def parts(content)
-        content.is_a?(String) ? Content.text_parts(content) : list(content).flat_map { |block| part(block) }
+        content.is_a?(String) ? Content.text_parts(content) : each_safely(content) { |block| part(block) }.flatten(1)
       end
 
       # A content part of the chat completions or responses API.
@@ -170,8 +179,8 @@ module Logtide
       end
 
       def tool_calls(message)
-        calls = list(message["tool_calls"]).map do |call|
-          function = call["function"] || call["custom"] || {}
+        calls = each_safely(message["tool_calls"]) do |call|
+          function = hash(call["function"] || call["custom"])
           Content.tool_call(call["id"], function["name"], function["arguments"] || function["input"])
         end
         legacy = message["function_call"]

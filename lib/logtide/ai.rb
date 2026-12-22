@@ -41,12 +41,12 @@ module Logtide
 
     module_function
 
-    def wrap_openai(client, capture_content: false, conversation_id: nil, provider: nil, scope: nil)
-      Wrapper.wrap(client, Settings.new(OpenAIFormat, capture_content, conversation_id, provider, scope))
+    def wrap_openai(client, **options)
+      Wrapper.wrap(client, Settings.new(format: OpenAIFormat, **options))
     end
 
-    def wrap_anthropic(client, capture_content: false, conversation_id: nil, provider: nil, scope: nil)
-      Wrapper.wrap(client, Settings.new(AnthropicFormat, capture_content, conversation_id, provider, scope))
+    def wrap_anthropic(client, **options)
+      Wrapper.wrap(client, Settings.new(format: AnthropicFormat, **options))
     end
 
     # See Logtide.start_ai_call.

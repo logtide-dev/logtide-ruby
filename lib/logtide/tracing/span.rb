@@ -77,11 +77,11 @@ module Logtide
 
       # Ends the span. Without an explicit status an error status set earlier
       # (record_exception, set_status) is kept; otherwise the span ends OK.
-      def finish(status = nil)
+      def finish(status = nil, end_time: nil)
         return self if @finished
 
         @finished = true
-        @end_time = now_nano
+        @end_time = end_time || now_nano
         @status = status || (@status == :error ? :error : :ok)
         @status_message = nil unless @status == :error
         run_finish_hooks

@@ -25,8 +25,8 @@ module Logtide
       end
 
       def request_content(_endpoint, body)
-        messages = Array(body["messages"]).map do |message|
-          { "role" => message["role"].to_s, "parts" => parts(message["content"]) }
+        messages = Array(body["messages"]).filter_map do |message|
+          Safe.run { { "role" => message["role"].to_s, "parts" => parts(message["content"]) } }
         end
         out = { input_messages: messages }
         system = body["system"] || body["system_"]
@@ -52,7 +52,8 @@ module Logtide
       # `iterations` the top level leaves some out: the entries are the total.
       def usage(call, usage)
         entries = usage["iterations"]
-        entries = [usage] if !entries.is_a?(Array) || entries.empty?
+        entries = [usage] if !entries.is_a?(Array) || entries.grep(Hash).empty?
+        entries = entries.grep(Hash)
         input, output, read, written = COUNTS.map { |key| total(entries, key) }
         input += read.to_i + written.to_i if input
         call.record_usage(input_tokens: input, output_tokens: output, cache_read_input_tokens: read,
@@ -60,14 +61,14 @@ module Logtide
       end
 
       def total(entries, key)
-        values = entries.filter_map { |entry| entry[key] }
+        values = entries.filter_map { |entry| entry[key] }.grep(Integer)
         values.sum unless values.empty?
       end
 
       def parts(content)
         return Content.text_parts(content) if content.is_a?(String)
 
-        Array(content).compact.flat_map { |block| part(block) }
+        Array(content).compact.flat_map { |block| Safe.run { part(block) } || [] }
       end
 
       def part(block)
@@ -148,7 +149,7 @@ module Logtide
         # The output count of message_start is a placeholder until a later event.
         def start(message)
           @data.merge!(message.slice("id", "model"))
-          merge_usage(message["usage"]&.except("output_tokens"))
+          merge_usage(message["usage"]&.except("output_tokens", "iterations"))
         end
 
         def merge_usage(usage)

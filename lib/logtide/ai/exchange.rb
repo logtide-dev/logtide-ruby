@@ -104,34 +104,39 @@ module Logtide
 
         util = Object.const_get(@format::UTIL)
         collected = @format.accumulator(@endpoint, @call.capture_content?)
-        finish = finisher(collected)
-        observed = util.fused_enum(follow(source, collected, finish)) do
+        received = [now]
+        finish = finisher(collected, received)
+        observed = util.fused_enum(follow(source, collected, received, finish)) do
           util.close_fused!(source)
         ensure
           finish.call
         end
         stream.instance_variable_set(:@logtide_finish, finish)
         stream.instance_variable_set(:@iterator, observed)
+        @call.on_abandon(&finish)
         true
       end
 
-      def finisher(collected)
+      # A stream that did not run to its end or fail was abandoned: it ended
+      # with the last event received.
+      def finisher(collected, received)
         done = false
-        lambda do |error = nil|
+        lambda do |error = nil, complete: false|
           next if done
 
           done = true
           Safe.run { @format.response(@call, @endpoint, collected.result) }
           @call.record_error(error) if error
-          @call.finish
+          @call.finish(end_time: (received.first unless complete || error))
         end
       end
 
-      def follow(source, collected, finish)
+      def follow(source, collected, received, finish)
         Enumerator.new do |yielder|
           theirs = false
           begin
             source.each do |event|
+              received[0] = now
               Safe.run { collected.add(Plain.plain(event)) }
               begin
                 yielder << event
@@ -141,12 +146,16 @@ module Logtide
                 raise
               end
             end
-            finish.call
+            finish.call(complete: true)
           rescue StandardError => e
             finish.call(theirs ? nil : e)
             raise
           end
         end
+      end
+
+      def now
+        Process.clock_gettime(Process::CLOCK_REALTIME, :nanosecond)
       end
     end
   end

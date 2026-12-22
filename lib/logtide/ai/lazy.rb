@@ -32,7 +32,7 @@ module Logtide
         private
 
         def fold(&)
-          Context.with_captured(@logtide_captured) { super(&) }
+          Context.within(@logtide_captured) { super(&) }
         end
 
         def in_app(&)
@@ -45,11 +45,11 @@ module Logtide
         attr_accessor :logtide_captured, :logtide_scope
 
         def send_message(...)
-          Context.with_captured(logtide_captured) { super }
+          Context.with_thread(logtide_captured) { super }
         end
 
         def stream(...)
-          Context.with_captured(logtide_captured) { super }
+          Context.with_thread(logtide_captured) { super }
         end
 
         def fork
@@ -59,9 +59,9 @@ module Logtide
         def tool_runner(...)
           runner = super
           Safe.run do
-            captured = Context.capture(logtide_scope, pinned: true)
-            captured.conversation_id ||= logtide_captured&.conversation_id
-            captured.parent ||= logtide_captured&.parent
+            captured = Context.capture_runner(logtide_scope)
+            captured.conversation_id ||= logtide_captured&.token&.current
+            captured.parent ||= logtide_captured&.live_parent
             Lazy.follow_runner(runner, captured)
           end
           runner
@@ -81,14 +81,14 @@ module Logtide
         def thread(...)
           thread = super
           Safe.run do
-            Lazy.follow_thread(thread, Context.capture(@logtide_scope, pinned: false), @logtide_scope)
+            Lazy.follow_thread(thread, Context.capture_thread(@logtide_scope), @logtide_scope)
           end
           thread
         end
 
         def tool_runner(...)
           runner = super
-          Safe.run { Lazy.follow_runner(runner, Context.capture(@logtide_scope, pinned: true)) }
+          Safe.run { Lazy.follow_runner(runner, Context.capture_runner(@logtide_scope)) }
           runner
         end
       end

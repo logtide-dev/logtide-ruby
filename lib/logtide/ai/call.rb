@@ -30,6 +30,12 @@ module Logtide
         def closed(call)
           @lock.synchronize { @open.delete(call) }
         end
+
+        # Ends the streams of `client` that are still open, with what they received.
+        def finish_open(client)
+          calls = @lock.synchronize { @open.keys }
+          calls.each { |call| Safe.run { call.abandon(client) } }
+        end
       end
 
       # A span for the current client, or nil when the SDK is not initialised.
@@ -55,7 +61,7 @@ module Logtide
                                                        sampled: parent[:sampled], tracestate: parent[:tracestate]),
           kind: tool ? :internal : :client, attributes: attributes
         )
-        call = new(span, capture_content == true)
+        call = new(span, capture_content == true, client)
         opened(call)
         call.record_request(input_messages, system_instructions, tool_arguments)
         call
@@ -68,7 +74,9 @@ module Logtide
         text.dup.force_encoding(Encoding::UTF_8).scrub
       end
 
-      def initialize(span, capture_content)
+      def initialize(span, capture_content, client = nil)
+        @client = client
+        @process = Process.pid
         @span = span
         @capture_content = capture_content
         @done = span.nil?
@@ -130,19 +138,30 @@ module Logtide
         end
       end
 
-      def finish
+      def finish(end_time: nil)
         return self if @done
 
         @done = true
         Call.closed(self)
-        Safe.run { @span.finish }
+        Safe.run { end_time ? @span.finish(end_time: end_time) : @span.finish }
         self
       end
       alias end finish
 
+      # What ends this call if the SDK closes before it does.
+      def on_abandon(&block)
+        @abandon = block
+      end
+
+      # A forked child leaves its parent's streams alone.
+      def abandon(client)
+        @abandon&.call if @client.equal?(client) && @process == Process.pid
+      end
+
       # Given up without being exported.
       def discard
         @done = true
+        @abandon = nil
       end
 
       # Which attempt this is, when one call of the application takes several requests.

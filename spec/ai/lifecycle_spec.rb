@@ -6,6 +6,11 @@ RSpec.describe "ai lifecycle" do
   let(:client) { Logtide.wrap_openai(openai, capture_content: true) }
   let(:claude) { Logtide.wrap_anthropic(anthropic) }
 
+  let(:turns) do
+    [{ json: AIFixtures.message(content: [AIFixtures.tool_use], stop: "tool_use") },
+     { json: AIFixtures.message(id: "msg_2") }]
+  end
+
   before do
     stub_const("WeatherInput", Class.new(Anthropic::BaseModel) { required :city, String })
     stub_const("Weather", Class.new(Anthropic::BaseTool) do
@@ -19,11 +24,6 @@ RSpec.describe "ai lifecycle" do
         "sunny"
       end
     end)
-  end
-
-  let(:turns) do
-    [{ json: AIFixtures.message(content: [AIFixtures.tool_use], stop: "tool_use") },
-     { json: AIFixtures.message(id: "msg_2") }]
   end
 
   def conversation(span)
@@ -189,6 +189,7 @@ RSpec.describe "ai lifecycle" do
     end
 
     it "left by throw" do
+      # rubocop:disable-next Lint/UnreachableLoop
       catch(:enough) { client.chat.completions.stream_raw(ask).each { throw :enough } }
 
       expect(failed?(span)).to be(false)
@@ -261,9 +262,8 @@ RSpec.describe "ai lifecycle" do
 
       expect(thread.send_message({ role: :user, content: "a" }).id).to eq("msg_1")
       expect(thread.stream({ role: :user, content: "b" }).accumulated_text).to eq("hi")
-      allow(Logtide).to receive(:start_span)
       runner = claude.beta.messages.tool_runner(claude_ask.merge(tools: [Weather.new]))
-      expect(runner.run_until_finished.size).to be >= 1
+      expect { |block| runner.each_message(&block) }.to yield_control.twice
       expect(claude.messages.stream(claude_ask).accumulated_text).to eq("hi")
       expect(ingest.requests).to be_empty
     end

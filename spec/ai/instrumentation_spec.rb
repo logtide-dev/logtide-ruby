@@ -18,6 +18,7 @@ RSpec.describe "ai retries and other instrumentation" do
   describe "the anthropic gem's own spans" do
     before do
       require "opentelemetry/sdk"
+      provider.reply_with(json: AIFixtures.message)
     rescue LoadError
       skip "opentelemetry-sdk is not installed"
     end
@@ -33,8 +34,6 @@ RSpec.describe "ai retries and other instrumentation" do
       Anthropic::Client.new(api_key: "k", base_url: provider.url,
                             open_telemetry: { tracer_provider: tracer_provider })
     end
-
-    before { provider.reply_with(json: AIFixtures.message) }
 
     it "are off on the wrapped copy, so the call is counted once" do
       Logtide.wrap_anthropic(client).messages.create(claude_ask)

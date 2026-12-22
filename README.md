@@ -212,7 +212,7 @@ nothing. Chat completions, responses, completions and embeddings are recorded fo
 (realtime, websockets, batches, assistants, managed agents) are not.
 
 Both wrappers take `capture_content:` (default `false`), `conversation_id:`,
-`provider:` (for compatible providers, such as Azure) and `scope:` (to make the calls
+`provider:` (for compatible providers, such as Azure), `keep_client_telemetry:` and `scope:` (to make the calls
 children of that scope's span).
 
 With content off, no prompt, answer, system prompt, tool argument, tool result or
@@ -225,8 +225,9 @@ written in ordinary text or in tool arguments stays. Embedding input is never re
 
 A stream's span ends when it is read to the end, fails, or is left with `break`, `first`
 and the like. If you take an external enumerator (`stream.to_enum`, `stream.text`) and
-stop early, call `stream.close`: Ruby gives no other sign that you are done, and a call
-that is never closed is not exported.
+stop early, call `stream.close`: Ruby gives no other sign that you are done. A stream
+never closed is exported only when the SDK closes, and past 1000 open calls the oldest
+is dropped.
 
 Token usage is recorded when the provider sends it. For streamed chat completions that
 means passing `stream_options: { include_usage: true }` yourself; the SDK does not add it.
@@ -255,22 +256,25 @@ Without one, call `finish` yourself. The handle has `record_usage`, `record_resp
 
 ### The anthropic gem's own tracing
 
-When OpenTelemetry is loaded, the `anthropic` gem emits a span of its own for each
-call. If both reach LogTide the call is counted twice, so turn one off. To keep the
-spans of this SDK:
-
-```ruby
-Anthropic::Client.new(open_telemetry: { traces: { enabled: false } })
-```
-
-or set `ANTHROPIC_OPEN_TELEMETRY=false` (read only by clients built without
-`open_telemetry:`). To keep the gem's spans instead, do not wrap the client.
+When OpenTelemetry is loaded, the `anthropic` gem emits spans of its own, which would
+count every call twice. The wrapped copy turns them off while the SDK is initialised;
+your own client is not touched. Pass `keep_client_telemetry: true` to the wrapper to
+leave them on.
 
 ### Good to know
 
-On Ruby 3.2 and later the conversation id is inherited by the threads and fibers started
-inside `with_conversation`; on 3.1 it stays in the fiber that set it. The official gems
-need Ruby 3.2 (`openai` 1.x needs 3.3); the manual helper works on every supported Ruby.
+A conversation id lasts as long as its `with_conversation` block. Threads and fibers
+started inside it have the id while the block is open (on Ruby 3.1 only the fiber that
+set it does). An `anthropic` tool runner keeps the conversation and parent span of
+where it was made. A message thread has those of where it was made only while that
+block and span are still open, so one you keep for later requests does not mislabel
+them.
+
+A stream still open when you call `Logtide.close`, or when the process ends, is
+exported with what was received, ending at its last event.
+
+The official gems need Ruby 3.2 (`openai` 1.x needs 3.3); the manual helper works on
+every supported Ruby.
 
 ## OpenTelemetry
 

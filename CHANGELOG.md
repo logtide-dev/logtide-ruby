@@ -18,6 +18,8 @@ Records calls to language models as spans.
   leaves them on)
 
 ### Fixed
+- Log batches over 1 MiB were refused by the server, which does not read compressed log
+  bodies: logs are now sent uncompressed, in requests of at most 5 MiB
 - An outage no longer loses what was captured during it. An open circuit breaker keeps
   the entries instead of dropping them, a failed batch stays at the front until it is
   accepted, and a request never carries more than 1000 entries or 5 MiB

@@ -63,6 +63,17 @@ RSpec.describe "transport through outages" do
     expect(server.bytes.max).to be <= 50_000
   end
 
+  it "delivers batches over 1 MiB to a server that does not read compressed logs" do
+    sdk = client(flush_interval: 60)
+    150.times { |i| log(sdk, i, { "blob" => "x" * 60_000 }) }
+    sdk.flush
+
+    expect(numbers).to eq((0...150).to_a)
+    expect(server.bytes.max).to be_between(1024 * 1024, 5 * 1024 * 1024)
+    expect(server.attempts).to be > 1
+    expect(dropped(sdk)).to eq(0)
+  end
+
   it "sends an entry bigger than max_batch_bytes alone" do
     sdk = client(max_batch_bytes: 2000)
     log(sdk, 1)

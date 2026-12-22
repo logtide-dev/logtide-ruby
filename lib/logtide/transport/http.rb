@@ -5,7 +5,6 @@ require "openssl"
 require "uri"
 require "json"
 require "zlib"
-require "stringio"
 require "time"
 require "timeout"
 require_relative "../error"
@@ -26,7 +25,6 @@ module Logtide
     # (spec 002 sections 1-4). Buffering, batching and retries live in the
     # Batcher; this class just speaks HTTP and never raises for HTTP status codes.
     class HTTP
-      GZIP_THRESHOLD = 1024 * 1024
       USER_AGENT = "logtide-ruby/#{Logtide::VERSION}".freeze
 
       NETWORK_ERRORS = [
@@ -79,21 +77,9 @@ module Logtide
         request["X-API-Key"] = @api_key
         request["Content-Type"] = "application/json"
         request["User-Agent"] = USER_AGENT
-        if body.bytesize > GZIP_THRESHOLD
-          request["Content-Encoding"] = "gzip"
-          request.body = gzip(body)
-        else
-          request.body = body
-        end
+        # never compressed: the log route does not inflate request bodies
+        request.body = body
         request
-      end
-
-      def gzip(data)
-        io = StringIO.new
-        writer = Zlib::GzipWriter.new(io)
-        writer.write(data)
-        writer.close
-        io.string
       end
     end
   end

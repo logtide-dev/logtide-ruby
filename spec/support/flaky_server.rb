@@ -2,8 +2,6 @@
 
 require "socket"
 require "json"
-require "zlib"
-require "stringio"
 
 # An ingest server that can be taken away, made silent and brought back on the
 # same port. `mode` is :ok, :silent, :trickle (an answer a byte at a time) or a
@@ -62,7 +60,7 @@ class FlakyServer
   end
 
   def serve(socket)
-    path, body = read(socket)
+    path, body, encoding = read(socket)
     return unless path
 
     @lock.synchronize do
@@ -72,6 +70,9 @@ class FlakyServer
     end
     return @held << socket if @mode == :silent
     return trickle(socket) if @mode == :trickle
+
+    # as the real server: the log route does not inflate a compressed body
+    return refuse_compressed(socket) if encoding && path.end_with?("/ingest")
 
     answer(socket, path, body)
     socket.close
@@ -98,8 +99,7 @@ class FlakyServer
       headers[key.downcase] = value.to_s.strip
     end
     body = socket.read(headers["content-length"].to_i)
-    body = Zlib::GzipReader.new(StringIO.new(body)).read if headers["content-encoding"] == "gzip"
-    [line.split[1], body]
+    [line.split[1], body, headers["content-encoding"]]
   end
 
   def answer(socket, path, body)
@@ -113,6 +113,11 @@ class FlakyServer
     end
     extra = @headers.map { |key, value| "#{key}: #{value}\r\n" }.join
     socket.write("HTTP/1.1 #{status} X\r\ncontent-length: 2\r\nconnection: close\r\n#{extra}\r\n{}")
+  end
+
+  def refuse_compressed(socket)
+    socket.write("HTTP/1.1 400 X\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}")
+    socket.close
   end
 
   def entries_of(path, body)

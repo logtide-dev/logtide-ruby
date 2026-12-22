@@ -144,6 +144,34 @@ RSpec.describe "transport through outages" do
     expect(sdk.metrics[:circuit_breaker_trips]).to eq(0)
   end
 
+  # two batches are split to the end of their 64 splits (129 requests each), the
+  # others are sent once
+  it "T06: at the default batch size a backlog refused in full costs one request a batch after two" do
+    server.mode = 400
+    sdk = client(flush_interval: 60)
+    1000.times { |i| log(sdk, i) }
+    wait_until(10) { dropped(sdk) == 1000 }
+    expect(server.attempts).to eq((2 * 129) + 8)
+
+    1000.times { |i| log(sdk, i) }
+    wait_until(10) { dropped(sdk) == 2000 }
+    expect(server.attempts).to eq((2 * 129) + 18)
+  end
+
+  it "still drops only the bad entry once the server accepts again" do
+    server.mode = 400
+    sdk = client(flush_interval: 60)
+    500.times { |i| log(sdk, i) }
+    wait_until { dropped(sdk) == 500 }
+
+    server.mode = :ok
+    server.refuse = ->(entries) { 400 if entries.any? { |e| e["message"] == "m730" } }
+    (500...1000).each { |i| log(sdk, i) }
+    sdk.flush
+
+    expect(numbers).to eq((500...1000).to_a - [730])
+  end
+
   [401, 403, 404].each do |status|
     it "T07: drops a batch answered #{status} after one request" do
       server.mode = status
@@ -178,6 +206,17 @@ RSpec.describe "transport through outages" do
     wait_until { server.received.size == 3 }
 
     expect(numbers).to eq([0, 1, 2])
+  end
+
+  it "T10: limits the whole request, not each read" do
+    server.mode = :trickle
+    sdk = client(request_timeout: 0.3, max_retries: 0)
+    log(sdk, 1)
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    sdk.flush(5)
+
+    expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 1.5
+    expect(dropped(sdk)).to eq(1)
   end
 
   it "T11: delivers a batch with cycles and unserialisable values, and never raises" do
@@ -395,9 +434,11 @@ RSpec.describe "transport through outages" do
       end.new(clock)
     end
     let(:metrics) { Logtide::Metrics.new }
+    let(:logged) { [] }
     let(:batcher) do
       config = Logtide::Configuration.new(api_url: "http://x", api_key: "k", service: "s")
-      Logtide::Transport::Batcher.build(config, sender: sender, metrics: metrics, clock: clock, worker: false)
+      Logtide::Transport::Batcher.build(config, sender: sender, metrics: metrics, clock: clock, worker: false,
+                                                logger: ->(message) { logged << message })
     end
 
     # advances the clock in steps of 100 ms, doing whatever is due
@@ -444,6 +485,23 @@ RSpec.describe "transport through outages" do
         expect(sender.sent.size).to eq((5 + outage + 20) * 100)
         expect(metrics.snapshot[:logs_dropped]).to eq(0)
       end
+    end
+
+    it "T06: warns once while everything is refused, and splits again after an accept" do
+      sender.outcome = -> { 400 }
+      1000.times { |i| batcher.enqueue({ "message" => "m#{i}" }) }
+      run(10)
+      expect(logged.grep(/refusing everything/).size).to eq(1)
+
+      sender.outcome = -> { 200 }
+      batcher.enqueue({ "message" => "fine" })
+      run(10)
+      attempts = sender.attempts.size
+      sender.outcome = -> { 400 }
+      4.times { |i| batcher.enqueue({ "message" => "n#{i}" }) }
+      run(10)
+
+      expect(sender.attempts.size - attempts).to eq(7)
     end
 
     it "drops a batch after max_retries + 1 attempts and counts the next one afresh" do

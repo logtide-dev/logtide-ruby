@@ -6,7 +6,8 @@ require "zlib"
 require "stringio"
 
 # An ingest server that can be taken away, made silent and brought back on the
-# same port. `mode` is :ok, :silent, or a status code; `refuse` picks the
+# same port. `mode` is :ok, :silent, :trickle (an answer a byte at a time) or a
+# status code; `refuse` picks the
 # requests answered with 400 or 413.
 class FlakyServer
   attr_reader :received, :sizes, :bytes, :attempts, :most_at_once
@@ -69,6 +70,7 @@ class FlakyServer
       @most_at_once = [@most_at_once, @active].max
     end
     return @held << socket if @mode == :silent
+    return trickle(socket) if @mode == :trickle
 
     answer(socket, path, body)
     socket.close
@@ -76,6 +78,15 @@ class FlakyServer
     nil
   ensure
     @lock.synchronize { @active -= 1 } if path
+  end
+
+  # Every byte arrives well within a read timeout; the whole answer never does.
+  def trickle(socket)
+    "HTTP/1.1 200 OK\r\ncontent-length: 200\r\n\r\n#{"x" * 200}".each_char do |byte|
+      socket.write(byte)
+      sleep 0.05
+    end
+    socket.close
   end
 
   def read(socket)

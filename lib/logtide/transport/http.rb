@@ -57,7 +57,7 @@ module Logtide
       # raises NetworkError.
       def deliver(logs)
         entries = logs.map { |entry| entry.is_a?(String) ? entry : encode(entry) }
-        response = client.request(build_request("{\"logs\":[#{entries.join(",")}]}"))
+        response = Timeout.timeout(@timeout) { client.request(build_request("{\"logs\":[#{entries.join(",")}]}")) }
         Response.new(status: response.code.to_i, retry_after: HTTP.retry_after(response["retry-after"]))
       rescue *NETWORK_ERRORS => e
         raise NetworkError, e.message

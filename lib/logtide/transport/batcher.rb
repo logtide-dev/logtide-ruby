@@ -18,6 +18,7 @@ module Logtide
 
       MAX_ENTRIES = 1000
       MAX_SPLITS = 64
+      REFUSED_IN_A_ROW = 2
       MAX_RETRY_AFTER = 300
 
       FORK_LOCK = Mutex.new
@@ -96,8 +97,10 @@ module Logtide
         @worker = nil
         @stop = @closed
         @forced = @overflowing = false
-        @inflight = @removed = @lost = @failures = @consecutive = @owed = 0
+        @inflight = @removed = @lost = @failures = @consecutive = @refused_in_full = @owed = 0
         @resume_at = 0
+        @origin = nil
+        @warned_refused = false
         @next_flush = nil
       end
 
@@ -175,6 +178,7 @@ module Logtide
       def take(unchecked:)
         overhead = @sender.respond_to?(:overhead) ? @sender.overhead : 16
         batch = @buffer.take(@batch_size, @max_batch_bytes - overhead)
+        start_batch(batch.origin)
         batch.unchecked = unchecked
         @inflight = batch.size
         @owed = [@owed - batch.size, 0].max

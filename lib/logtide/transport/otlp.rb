@@ -34,7 +34,7 @@ module Logtide
       def deliver(spans)
         head, tail = envelope
         body = "#{head}#{spans.map { |span| span.is_a?(String) ? span : encode(span) }.join(",")}#{tail}"
-        response = client.request(build_request(body))
+        response = Timeout.timeout(@timeout) { client.request(build_request(body)) }
         Response.new(status: response.code.to_i, retry_after: HTTP.retry_after(response["retry-after"]))
       rescue *HTTP::NETWORK_ERRORS => e
         raise NetworkError, e.message

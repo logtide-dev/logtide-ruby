@@ -336,8 +336,9 @@ Defaults follow the spec exactly (durations in seconds):
 Logs and spans are kept in memory and sent in order when it comes back. Nothing is
 dropped until a buffer is full (the oldest entries go first) or a batch has failed
 `max_retries + 1` times, about five minutes of outage. A batch the server refuses with
-`400` or `413` is split, so that only the bad entries are lost. Requests carry at most
-1000 entries and `max_batch_bytes`. `Logtide.get_metrics` and `Logtide.get_span_metrics`
+`400` or `413` is split, so that only the bad entries are lost; after two batches in a row
+refused in full, the next ones are sent once and dropped until one is accepted. Requests carry at most 1000 entries and
+`max_batch_bytes`, and `request_timeout` limits each one from connection to answer. `Logtide.get_metrics` and `Logtide.get_span_metrics`
 count what was sent and dropped.
 
 `flush` returns `true` when everything buffered was accepted. It and `close` take at most

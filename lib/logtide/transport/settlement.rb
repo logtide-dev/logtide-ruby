@@ -39,6 +39,9 @@ module Logtide
 
         def delivered(batch)
           @metrics.increment(:logs_sent, batch.size)
+          batch.origin.accepted = true
+          @refused_in_full = 0
+          @warned_refused = false
           answered
           @removed += batch.size
         end
@@ -75,15 +78,40 @@ module Logtide
         # 400 or 413: send it again in halves, so that only the bad entries go.
         def refused(batch, status)
           answered
-          if batch.size <= 1 || batch.splits[0] >= MAX_SPLITS || @stop
-            log("refused with #{status}, dropping #{batch.size} entries")
-            return drop(batch.size)
-          end
+          batch.origin.refused = true
+          return drop_unsplit(batch, status) if unsplittable?(batch)
 
-          batch.splits[0] += 1
+          batch.origin.splits += 1
           halves = batch.entries.each_slice((batch.size / 2.0).ceil)
-          overflow(@buffer.requeue(*halves.map { |half| Buffer::Batch.new(half, 0, batch.splits, false) }))
-          @owed = @buffer.size
+          overflow(@buffer.requeue(*halves.map { |half| Buffer::Batch.new(half, 0, batch.origin, false) }))
+        end
+
+        def unsplittable?(batch)
+          batch.size <= 1 || batch.origin.splits >= MAX_SPLITS || everything_refused? || @stop
+        end
+
+        # After two batches in a row refused in full, each is sent only once
+        # until the server accepts one.
+        def everything_refused?
+          @refused_in_full >= REFUSED_IN_A_ROW
+        end
+
+        def drop_unsplit(batch, status)
+          if !everything_refused?
+            log("refused with #{status}, dropping #{batch.size} entries")
+          elsif !@warned_refused
+            @warned_refused = true
+            log("warning: the server is refusing everything (#{status}), dropping whole batches until it accepts one")
+          end
+          drop(batch.size)
+        end
+
+        # A batch is over when the next one is taken.
+        def start_batch(origin)
+          return if origin.equal?(@origin)
+
+          @refused_in_full += 1 if @origin && @origin.refused && !@origin.accepted
+          @origin = origin
         end
 
         def rejected(batch, status)

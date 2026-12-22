@@ -6,8 +6,10 @@ module Logtide
     # leave oldest first; batches to send again stay at the front with the same
     # contents. When full the oldest go. Not thread-safe: the Batcher guards it.
     class Buffer
-      # `splits` is shared by the halves of one refused batch.
-      Batch = Struct.new(:entries, :attempts, :splits, :unchecked) do
+      # What happened to one batch as first taken, shared by its halves.
+      Origin = Struct.new(:splits, :accepted, :refused)
+
+      Batch = Struct.new(:entries, :attempts, :origin, :unchecked) do
         def size = entries.size
       end
 
@@ -40,7 +42,7 @@ module Logtide
       # The next batch: one waiting to be sent again, else the oldest entries
       # that fit (always at least one).
       def take(max_count, max_bytes)
-        batch = @waiting.shift || Batch.new(cut(max_count, max_bytes), 0, [0], false)
+        batch = @waiting.shift || Batch.new(cut(max_count, max_bytes), 0, Origin.new(0, false, false), false)
         @size -= batch.size
         @bytes -= batch.entries.sum(&:bytesize)
         batch

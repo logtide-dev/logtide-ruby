@@ -10,13 +10,14 @@ require "stringio"
 # status code; `refuse` picks the
 # requests answered with 400 or 413.
 class FlakyServer
-  attr_reader :received, :sizes, :bytes, :attempts, :most_at_once
+  attr_reader :received, :sizes, :bytes, :attempts, :most_at_once, :resource
   attr_writer :mode, :refuse, :headers
 
   def initialize
     @mode = :ok
     @headers = {}
     @received = []
+    @resource = {}
     @sizes = []
     @bytes = []
     @attempts = 0
@@ -117,6 +118,8 @@ class FlakyServer
   def entries_of(path, body)
     return body["logs"] if path.end_with?("/ingest")
 
+    resource = body["resourceSpans"][0]["resource"]["attributes"]
+    @resource = resource.to_h { |a| [a["key"], a["value"]["stringValue"]] }
     body["resourceSpans"][0]["scopeSpans"][0]["spans"]
   end
 end

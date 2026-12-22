@@ -92,7 +92,7 @@ RSpec.describe "C14 DSN and configuration" do
       expect(config.traces_sample_rate).to eq(1.0)
       expect(config.attach_stacktrace).to be(true)
       expect(config.send_default_pii).to be(false)
-      expect(config.environment).to eq("production")
+      expect(config.environment).to be_nil
       expect(config.debug).to be(false)
       expect(config.global_metadata).to eq({})
     end

@@ -25,7 +25,7 @@ RSpec.describe Logtide::Client do
       expect(event["level"]).to eq("info")
       expect(event["message"]).to eq("hello")
       expect(event["metadata"]["sdk"]["name"]).to eq("logtide-ruby")
-      expect(event["metadata"]["environment"]).to eq("production")
+      expect(event["metadata"]).not_to have_key("environment")
       expect(event["metadata"]["app"]).to eq("checkout")
       expect(event["metadata"]["request_id"]).to eq("r1")
       expect(event["metadata"]["k"]).to eq("v")

@@ -7,7 +7,7 @@ module Logtide
     # contents. When full the oldest go. Not thread-safe: the Batcher guards it.
     class Buffer
       # What happened to one batch as first taken, shared by its halves.
-      Origin = Struct.new(:splits, :accepted, :refused)
+      Origin = Struct.new(:size, :splits, :accepted, :refused)
 
       Batch = Struct.new(:items, :attempts, :origin, :unchecked) do
         def size = items.size
@@ -42,7 +42,7 @@ module Logtide
       # The next batch: one waiting to be sent again, else the oldest entries
       # that fit (always at least one).
       def take(max_count, max_bytes)
-        batch = @waiting.shift || Batch.new(cut(max_count, max_bytes), 0, Origin.new(0, false, false), false)
+        batch = @waiting.shift || fresh(cut(max_count, max_bytes))
         @size -= batch.size
         @bytes -= batch.items.sum(&:bytesize)
         batch
@@ -67,6 +67,10 @@ module Logtide
       end
 
       private
+
+      def fresh(items)
+        Batch.new(items, 0, Origin.new(items.size, 0, false, false), false)
+      end
 
       def cut(max_count, max_bytes)
         count = 0

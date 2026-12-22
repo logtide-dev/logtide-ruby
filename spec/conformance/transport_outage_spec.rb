@@ -152,6 +152,7 @@ RSpec.describe "transport through outages" do
     1000.times { |i| log(sdk, i) }
     wait_until(10) { dropped(sdk) == 1000 }
     expect(server.attempts).to eq((2 * 129) + 8)
+    expect(server.attempts).to be < 300
 
     1000.times { |i| log(sdk, i) }
     wait_until(10) { dropped(sdk) == 2000 }
@@ -315,6 +316,37 @@ RSpec.describe "transport through outages" do
     expect(server.attempts).to eq(0)
     expect(dropped(sdk)).to eq(1)
     expect(sdk.span_metrics[:logs_dropped]).to eq(1)
+  end
+
+  it "T18: flush returns only after the request under way and what is queued behind it" do
+    server.refuse = lambda do |_entries|
+      sleep 0.3
+      nil
+    end
+    sdk = client(batch_size: 5, flush_interval: 60)
+    5.times { |i| log(sdk, i) }
+    wait_until { server.attempts == 1 }
+    10.times { |i| log(sdk, i + 5) }
+
+    expect(sdk.flush).to be(true)
+    expect(numbers).to eq((0...15).to_a)
+  end
+
+  it "T18: entries dropped for room do not end a flush while a request is under way" do
+    server.refuse = lambda do |_entries|
+      sleep 0.4
+      nil
+    end
+    sdk = client(batch_size: 5, max_buffer_size: 5, flush_interval: 60)
+    5.times { |i| log(sdk, i) }
+    wait_until { server.attempts == 1 }
+    5.times { |i| log(sdk, i + 5) }
+    flushing = Thread.new { sdk.flush }
+    sleep 0.05
+    5.times { |i| log(sdk, i + 10) }
+    flushing.join
+
+    expect(numbers.first(5)).to eq((0...5).to_a)
   end
 
   it "marks its thread as safe to fork, for Puma" do
@@ -513,6 +545,31 @@ RSpec.describe "transport through outages" do
       run(10)
 
       expect(sender.attempts.size - attempts).to eq(7)
+    end
+
+    # requests for one refused batch of `size` entries
+    def refused(size)
+      before = sender.attempts.size
+      size.times { |i| batcher.enqueue({ "message" => "r#{i}" }) }
+      run(6)
+      sender.attempts.size - before
+    end
+
+    it "T06: two refused batches of 9 do not stop the splitting" do
+      sender.outcome = -> { 400 }
+
+      expect([refused(9), refused(9), refused(9)]).to eq([17, 17, 17])
+    end
+
+    it "T06: two refused batches of 10 do, until a batch of any size is accepted" do
+      sender.outcome = -> { 400 }
+      expect([refused(10), refused(9), refused(10), refused(10)]).to eq([19, 17, 19, 1])
+
+      sender.outcome = -> { 200 }
+      expect(refused(1)).to eq(1)
+
+      sender.outcome = -> { 400 }
+      expect(refused(10)).to eq(19)
     end
 
     it "drops a batch after max_retries + 1 attempts and counts the next one afresh" do

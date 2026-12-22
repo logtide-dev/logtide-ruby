@@ -29,7 +29,7 @@ module Logtide
         def await(flush)
           @mutex.synchronize do
             loop do
-              return @lost == flush.lost if @removed >= flush.goal
+              return @lost == flush.lost if reached?(flush.goal)
               return false if hopeless?(flush)
 
               remaining = flush.deadline - monotonic
@@ -61,6 +61,12 @@ module Logtide
         end
 
         private
+
+        # Everything buffered when flush was called has left, the request that was
+        # under way included (entries dropped for room do not stand in for it).
+        def reached?(goal)
+          @removed >= goal && (@inflight.zero? || @inflight_from >= goal)
+        end
 
         # A flush stops early once it has tried and the next try cannot fit.
         def hopeless?(flush)

@@ -110,8 +110,15 @@ module Logtide
         def start_batch(origin)
           return if origin.equal?(@origin)
 
-          @refused_in_full += 1 if @origin&.refused && !@origin.accepted
+          @refused_in_full += 1 if counts_as_refused?(@origin)
           @origin = origin
+        end
+
+        # Refused in full, and big enough to say something about the backlog.
+        def counts_as_refused?(origin)
+          return false unless origin && origin.size >= SMALLEST_COUNTED
+
+          origin.refused && !origin.accepted
         end
 
         def rejected(batch, status)

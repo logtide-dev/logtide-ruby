@@ -19,6 +19,7 @@ module Logtide
       MAX_ENTRIES = 1000
       MAX_SPLITS = 64
       REFUSED_IN_A_ROW = 2
+      SMALLEST_COUNTED = 10
       MAX_RETRY_AFTER = 300
 
       FORK_LOCK = Mutex.new
@@ -184,6 +185,7 @@ module Logtide
         start_batch(batch.origin)
         batch.unchecked = unchecked
         @inflight = batch.size
+        @inflight_from = @removed
         @owed = [@owed - batch.size, 0].max
         @next_flush = nil if @buffer.empty?
         batch

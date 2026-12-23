@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/) and this project follows SemVer.
 
-## [1.2.0] - 2026-12-21
+## [1.2.0] - 2026-12-23
 
 Records calls to language models as spans.
 

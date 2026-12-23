@@ -36,6 +36,9 @@ Metrics/AbcSize:
 Metrics/ClassLength:
   Max: 200
 
+Metrics/ModuleLength:
+  Max: 200
+
 Metrics/BlockLength:
   Exclude:
     - "spec/**/*"

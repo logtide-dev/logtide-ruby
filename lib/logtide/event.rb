@@ -10,6 +10,10 @@ module Logtide
   # strips everything else, so all extra data is nested under metadata.
   class Event
     SDK_NAME = "logtide-ruby"
+    # The longest top-level `hostname` the server takes.
+    MAX_HOSTNAME = 255
+    # Nesting beyond this is cut, like a cycle.
+    MAX_DEPTH = 80
 
     # Reserved metadata keys the SDK populates from structured inputs (003 section 3).
     # `sdk` is handled separately: a caller-provided value wins, so it is never
@@ -21,7 +25,7 @@ module Logtide
 
     def initialize(service:, level:, message:, metadata: nil, time: nil,
                    tags: nil, user: nil, breadcrumbs: nil, exception: nil,
-                   event_id: nil, release: nil, environment: nil, server_name: nil,
+                   event_id: nil, release: nil, environment: nil, server_name: nil, hostname: nil,
                    trace_id: nil, span_id: nil, session_id: nil)
       @service = service
       @level = level.to_s
@@ -33,6 +37,7 @@ module Logtide
         "exception" => exception, "event_id" => event_id, "release" => release,
         "environment" => environment, "server_name" => server_name
       }.compact
+      @hostname = hostname
       @trace_id = trace_id
       @span_id = span_id
       @session_id = session_id
@@ -42,11 +47,12 @@ module Logtide
     def to_wire
       wire = {
         "time" => format_time(@time),
-        "service" => @service,
+        "service" => Text.readable(@service.to_s),
         "level" => @level,
-        "message" => @message,
+        "message" => text_of(@message),
         "metadata" => build_metadata
       }
+      add_hostname(wire) if @hostname
       wire["trace_id"] = @trace_id if @trace_id
       wire["span_id"] = @span_id if @span_id
       wire["session_id"] = @session_id if @session_id
@@ -71,6 +77,18 @@ module Logtide
       metadata
     end
 
+    # At the top level for servers from 1.10, and in the metadata for older
+    # ones, which strip it. A `hostname` in the entry's own metadata wins.
+    def add_hostname(wire)
+      name = (wire["metadata"]["hostname"] ||= @hostname)
+      name = @hostname unless name.is_a?(String) && !name.empty?
+      wire["hostname"] = name[0, MAX_HOSTNAME]
+    end
+
+    def text_of(message)
+      Text.readable(message.is_a?(String) ? message : safe_to_s(message))
+    end
+
     def format_time(time)
       time.utc.strftime("%Y-%m-%dT%H:%M:%S.%LZ")
     end
@@ -81,36 +99,30 @@ module Logtide
       case value
       when Hash
         seen = guard_cycle(value, seen) or return "[Circular]"
-        value.each_with_object({}) { |(k, v), out| out[k.to_s] = sanitize(v, seen) }
+        value.each_with_object({}) { |(k, v), out| out[Text.of(k.to_s)] = sanitize(v, seen) }
       when Array
         seen = guard_cycle(value, seen) or return "[Circular]"
         value.map { |v| sanitize(v, seen) }
       when String
-        printable_string(value)
-      when Integer, Float, true, false, nil
+        Text.of(value)
+      when Integer
+        Text.integer(value)
+      when Float, true, false, nil
         value
       when Symbol
-        value.to_s
+        Text.of(value.to_s)
       when Time
         format_time(value)
       else
-        safe_to_s(value)
+        Text.of(safe_to_s(value))
       end
     end
 
     def guard_cycle(value, seen)
       seen ||= {}.compare_by_identity
-      return nil if seen.key?(value)
+      return nil if seen.key?(value) || seen.size >= MAX_DEPTH
 
       seen.dup.tap { |copy| copy[value] = true }
-    end
-
-    def printable_string(value)
-      if value.encoding == Encoding::BINARY || !value.valid_encoding?
-        "[binary #{value.bytesize} bytes]"
-      else
-        value
-      end
     end
 
     def safe_to_s(obj)

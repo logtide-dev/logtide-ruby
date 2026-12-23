@@ -15,46 +15,57 @@ module Logtide
       USER_AGENT = "logtide-ruby/#{Logtide::VERSION}".freeze
       SCOPE = { "name" => "logtide", "version" => Logtide::VERSION }.freeze
 
-      def initialize(url:, api_key:, resource:, timeout: 10)
+      def initialize(url:, api_key:, resource:, timeout: 30)
         @uri = URI.parse(url)
         @api_key = api_key
         @resource = resource
         @timeout = timeout
       end
 
+      def encode(span)
+        Encoder.json(span.respond_to?(:to_otlp) ? span.to_otlp : span)
+      end
+
+      # The bytes of a body besides its spans.
+      def overhead
+        envelope.sum(&:bytesize)
+      end
+
       def deliver(spans)
-        body = JSON.generate(payload(spans))
-        response = client.request(build_request(body))
-        Response.new(status: response.code.to_i, retry_after: nil)
+        head, tail = envelope
+        body = "#{head}#{spans.map { |span| span.is_a?(String) ? span : encode(span) }.join(",")}#{tail}"
+        response = Timeout.timeout(@timeout) { client.request(build_request(body)) }
+        Response.new(status: response.code.to_i, retry_after: HTTP.retry_after(response["retry-after"]))
       rescue *HTTP::NETWORK_ERRORS => e
         raise NetworkError, e.message
       end
 
       private
 
-      def payload(spans)
-        {
-          "resourceSpans" => [
-            {
-              "resource" => { "attributes" => resource_attributes },
-              "scopeSpans" => [{ "scope" => SCOPE, "spans" => spans.map(&:to_otlp) }]
-            }
-          ]
-        }
+      # The JSON around the spans, split where they go.
+      def envelope
+        @envelope ||= begin
+          scope = { "scope" => SCOPE, "spans" => [] }
+          resource = { "attributes" => resource_attributes }
+          json = Encoder.json("resourceSpans" => [{ "resource" => resource, "scopeSpans" => [scope] }])
+          cut = json.rindex("[]") + 1
+          [json[0...cut], json[cut..]]
+        end
       end
 
       def resource_attributes
         [
           string_attribute("service.name", @resource[:service_name]),
           string_attribute("deployment.environment", @resource[:environment]),
-          string_attribute("service.version", @resource[:service_version])
+          string_attribute("service.version", @resource[:service_version]),
+          string_attribute("host.name", @resource[:host_name])
         ].compact
       end
 
       def string_attribute(key, value)
         return nil if value.nil?
 
-        { "key" => key, "value" => { "stringValue" => value.to_s } }
+        { "key" => key, "value" => { "stringValue" => Logtide::Text.readable(value.to_s) } }
       end
 
       def client

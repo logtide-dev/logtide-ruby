@@ -4,7 +4,7 @@ require "json"
 
 # Conformance: C01 at the HTTP level (endpoint, headers, envelope).
 # Spec 002 sections 1-4 - POST {base}/api/v1/ingest, X-API-Key auth, JSON body
-# {"logs": [...]}, gzip large bodies.
+# {"logs": [...]}, never compressed.
 RSpec.describe Logtide::Transport::HTTP do
   let(:server) { MockIngestServer.new }
 
@@ -52,12 +52,12 @@ RSpec.describe Logtide::Transport::HTTP do
     expect { unreachable.deliver(one_log) }.to raise_error(Logtide::Transport::NetworkError)
   end
 
-  it "gzips bodies larger than 1 MiB" do
+  it "sends bodies larger than 1 MiB uncompressed" do
     big = "x" * ((1024 * 1024) + 10)
     transport.deliver(one_log(big))
 
     request = server.requests.first
-    expect(request.headers["content-encoding"]).to eq("gzip")
+    expect(request.headers).not_to have_key("content-encoding")
     expect(JSON.parse(request.body)["logs"].first["message"]).to eq(big)
   end
 end

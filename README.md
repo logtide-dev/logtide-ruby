@@ -26,7 +26,8 @@
 - **Automatic batching** with configurable size and interval
 - **Retry with backoff** — exponential backoff with jitter; honours `Retry-After`
 - **Circuit breaker** to prevent cascading failures
-- **Bounded buffer** with a drop policy to cap memory; `flush`/`close` and a best-effort exit hook
+- **Bounded buffer** that drops the oldest entries to cap memory; `flush`/`close` and a best-effort exit hook
+- **AI calls** recorded as spans, for the `openai` and `anthropic` gems or any provider
 - **W3C `traceparent`** inbound and outbound propagation
 - **Spans + OTLP export** with log/trace correlation, trace-id sampling and a SERVER span per request
 - **OpenTelemetry preset** (optional): `require "logtide/opentelemetry"`
@@ -183,6 +184,98 @@ generated.
 Behind a router that mounts your app under a prefix, place the middleware inside the
 mounted app so the prefix is part of the route.
 
+## AI calls
+
+Wrap the client of the official `openai` or `anthropic` gem and every model call it
+makes becomes a span that LogTide shows with its tokens, grouped by conversation. The
+gems are yours to install; the SDK never requires them.
+
+```ruby
+openai = Logtide.wrap_openai(OpenAI::Client.new)
+claude = Logtide.wrap_anthropic(Anthropic::Client.new)
+
+Logtide.with_conversation("ticket-4812") do
+  claude.messages.create(model: "claude-sonnet-5-6", max_tokens: 500,
+                         messages: [{ role: :user, content: "Where is my order?" }])
+
+  openai.chat.completions.stream_raw(model: "gpt-5", messages: history).each do |chunk|
+    print chunk.choices.first&.delta&.content
+  end
+end
+```
+
+The wrapped client is a copy of yours that behaves the same: same results, same errors,
+same streams. The original is not modified. Without an initialised SDK it records
+nothing. Chat completions, responses, completions and embeddings are recorded for
+`openai`, messages and beta messages for `anthropic`, together with their helpers:
+`stream`, `parse`, `run_tools`, `tool_runner` and message threads. Other endpoints
+(realtime, websockets, batches, assistants, managed agents) are not.
+
+Both wrappers take `capture_content:` (default `false`), `conversation_id:`,
+`provider:` (for compatible providers, such as Azure), `keep_client_telemetry:` and `scope:` (to make the calls
+children of that scope's span).
+
+With content off, no prompt, answer, system prompt, tool argument, tool result or
+provider error message is exported. With `capture_content: true` messages, system
+instructions and error messages are recorded, at most 10,240 characters per attribute.
+Images and files are replaced by their type and size and their URLs are removed; a URL
+written in ordinary text or in tool arguments stays. Embedding input is never recorded.
+
+### Streams
+
+A stream's span ends when it is read to the end, fails, or is left with `break`, `first`
+and the like. If you take an external enumerator (`stream.to_enum`, `stream.text`) and
+stop early, call `stream.close`: Ruby gives no other sign that you are done. A stream
+never closed is exported only when the SDK closes, and past 1000 open calls the oldest
+is dropped.
+
+Token usage is recorded when the provider sends it. For streamed chat completions that
+means passing `stream_options: { include_usage: true }` yourself; the SDK does not add it.
+
+### Other providers and tools
+
+```ruby
+Logtide.start_ai_call(provider: "mistral", model: "mistral-large") do |call|
+  answer = mistral.chat(messages)
+  call.record_usage(input_tokens: answer.input_tokens, output_tokens: answer.output_tokens)
+  call.record_response(model: answer.model, finish_reasons: [answer.finish_reason])
+end
+
+# a tool your code runs
+Logtide.start_ai_call(operation: "execute_tool", tool_name: "weather") do |call|
+  forecast = weather(city)
+  call.record_response(tool_result: forecast)
+end
+```
+
+With a block the call is finished for you and an exception is recorded and raised again.
+Without one, call `finish` yourself. The handle has `record_usage`, `record_response`,
+`record_error` and `finish`; content (`input_messages:`, `system_instructions:`,
+`tool_arguments:`, `output_messages:`, `tool_result:`) is kept only with
+`capture_content: true`. Community gems such as `ruby-openai` are recorded this way.
+
+### The anthropic gem's own tracing
+
+When OpenTelemetry is loaded, the `anthropic` gem emits spans of its own, which would
+count every call twice. The wrapped copy turns them off while the SDK is initialised;
+your own client is not touched. Pass `keep_client_telemetry: true` to the wrapper to
+leave them on.
+
+### Good to know
+
+A conversation id lasts as long as its `with_conversation` block. Threads and fibers
+started inside it have the id while the block is open (on Ruby 3.1 only the fiber that
+set it does). An `anthropic` tool runner keeps the conversation and parent span of
+where it was made. A message thread has those of where it was made only while that
+block and span are still open, so one you keep for later requests does not mislabel
+them.
+
+A stream still open when you call `Logtide.close`, or when the process ends, is
+exported with what was received, ending at its last event.
+
+The official gems need Ruby 3.2 (`openai` 1.x needs 3.3); the manual helper works on
+every supported Ruby.
+
 ## OpenTelemetry
 
 If you already use the OpenTelemetry SDK, one call sets it up to export to LogTide:
@@ -201,7 +294,7 @@ provider = Logtide::Otel.configure_tracing(
 ```
 
 `Logtide::Otel.configure_tracing(service:, dsn: nil, api_url: nil, api_key: nil,
-environment: nil, release: nil, traces_sample_rate: 1.0, set_global: true)` returns the
+environment: nil, release: nil, hostname: nil, traces_sample_rate: 1.0, set_global: true)` returns the
 `TracerProvider`. It exports over OTLP/HTTP to `/v1/otlp/traces` with the `X-API-Key`
 header, installs the provider and the W3C trace context propagator globally (unless
 `set_global: false`), and uses a parent based sampler with the rule above. Call
@@ -218,14 +311,19 @@ Defaults follow the spec exactly (durations in seconds):
 
 | Option | Default |
 |--------|---------|
-| `environment` | `"production"` |
+| `environment` | not sent unless set |
+| `hostname` | the system host name (`""` sends none; `server_name` is its former name) |
 | `batch_size` | `100` |
 | `flush_interval` | `5` |
-| `max_buffer_size` | `10_000` |
-| `max_retries` | `3` |
+| `max_buffer_size` | `20_000` |
+| `max_buffer_bytes` | `16 MiB` |
+| `max_batch_bytes` | `5 MiB` |
+| `max_retries` | `30` |
 | `retry_delay` | `1` |
 | `circuit_breaker_threshold` | `5` |
-| `circuit_breaker_reset` | `30` |
+| `circuit_breaker_reset` | `10` |
+| `max_backoff` | `10` |
+| `request_timeout` | `30` |
 | `flush_timeout` | `10` |
 | `max_breadcrumbs` | `100` |
 | `sample_rate` | `1.0` |
@@ -233,6 +331,25 @@ Defaults follow the spec exactly (durations in seconds):
 | `attach_stacktrace` | `true` |
 | `send_default_pii` | `false` |
 | `debug` | `false` |
+
+## When the server is unreachable
+
+Logs and spans are kept in memory and sent in order when it comes back. Nothing is
+dropped until a buffer is full (the oldest entries go first) or a batch has failed
+`max_retries + 1` times, about five minutes of outage. A batch the server refuses with
+`400` or `413` is split, so that only the bad entries are lost; after two batches in a row
+of 10 entries or more refused in full, the next ones are sent once and dropped until one is accepted. Requests carry at most 1000 entries and
+`max_batch_bytes`, and `request_timeout` limits each one from connection to answer. `Logtide.get_metrics` and `Logtide.get_span_metrics`
+count what was sent and dropped.
+
+`flush` returns `true` when everything buffered was accepted. It and `close` take at most
+`flush_timeout`; what `close` cannot send is dropped and counted. The SDK closes itself
+when the process exits.
+
+A forked process (Puma or Unicorn workers, `fork` in Sidekiq or scripts) starts with
+empty buffers and its own sender, and what the parent had buffered stays with the parent.
+A process that ends with `exit!` or is killed sends nothing more: call `Logtide.flush`
+first.
 
 ## Development
 

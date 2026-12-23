@@ -3,6 +3,44 @@
 All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/) and this project follows SemVer.
 
+## [1.2.0] - 2026-12-23
+
+Records calls to language models as spans.
+
+### Added
+- `Logtide.wrap_openai` and `Logtide.wrap_anthropic`: a copy of a client of the official
+  gems whose model calls are recorded, streams and tool runners included
+- `Logtide.start_ai_call` for other providers and for tool runs
+- `Logtide.with_conversation` to group calls into a conversation
+- Content capture is off by default (`capture_content: true` turns it on)
+- Streams still open when the SDK closes are exported with what they received
+- The `anthropic` gem's own spans are off on the wrapped copy (`keep_client_telemetry:`
+  leaves them on)
+
+### Fixed
+- Log batches over 1 MiB were refused by the server, which does not read compressed log
+  bodies: logs are now sent uncompressed, in requests of at most 5 MiB
+- An outage no longer loses what was captured during it. An open circuit breaker keeps
+  the entries instead of dropping them, a failed batch stays at the front until it is
+  accepted, and a request never carries more than 1000 entries or 5 MiB
+- A `400` or `413` splits the batch, so only the refused entries are dropped
+- One entry that cannot be serialised no longer stops delivery, and capture never raises
+- Forked processes send with their own buffers and never repeat the parent's entries
+
+### Changed
+- Errors are grouped by where they were raised: stack frames are sent innermost first and
+  the innermost 100 are kept, so existing groups are made anew once after the upgrade
+- Defaults: `max_buffer_size` 20,000, `max_retries` 30, `circuit_breaker_reset` 10 s,
+  `max_backoff` 10 s; the buffer drops the oldest entry when full
+- New options `max_buffer_bytes`, `max_batch_bytes` and `request_timeout` (30 s), and
+  `Logtide.get_span_metrics`
+- Text in binary strings (the host name, frame names, Rack values) is sent as text
+  instead of `[binary N bytes]`
+- Spans carry `host.name`, integers beyond 2^53 are sent as strings, a refused api key
+  is warned about once, and no `environment` is sent unless one was set
+- Logs carry the host name as `hostname`, and as `metadata.hostname` for older servers,
+  so they can be filtered by host. New option `hostname`; `server_name` still works
+
 ## [1.1.0] - 2026-12-17
 
 Tracing update for the LogTide 1.9 trace explorer.

@@ -56,11 +56,12 @@ module Logtide
       def record_exception(error, attributes = nil)
         return self unless error.is_a?(Exception)
 
-        details = { "exception.type" => error.class.name.to_s, "exception.message" => error.message.to_s }
-        details["exception.stacktrace"] = error.backtrace.join("\n") if error.backtrace
+        message = Text.readable(error.message.to_s)
+        details = { "exception.type" => error.class.name.to_s, "exception.message" => message }
+        details["exception.stacktrace"] = error.backtrace.map { |l| Text.readable(l) }.join("\n") if error.backtrace
         details.merge!(attributes.to_h) if attributes.respond_to?(:to_h)
         add_event("exception", details)
-        set_status(:error, error.message.to_s)
+        set_status(:error, message)
       end
 
       def set_status(status, message = nil)
@@ -77,11 +78,11 @@ module Logtide
 
       # Ends the span. Without an explicit status an error status set earlier
       # (record_exception, set_status) is kept; otherwise the span ends OK.
-      def finish(status = nil)
+      def finish(status = nil, end_time: nil)
         return self if @finished
 
         @finished = true
-        @end_time = now_nano
+        @end_time = end_time || now_nano
         @status = status || (@status == :error ? :error : :ok)
         @status_message = nil unless @status == :error
         run_finish_hooks
@@ -92,7 +93,7 @@ module Logtide
         otlp = {
           "traceId" => @trace_id,
           "spanId" => @span_id,
-          "name" => @name.to_s,
+          "name" => Text.readable(@name.to_s),
           "kind" => KINDS.fetch(@kind.to_s.downcase.to_sym, 1),
           "startTimeUnixNano" => @start_time.to_s,
           "endTimeUnixNano" => (@end_time || @start_time).to_s,
@@ -122,12 +123,12 @@ module Logtide
 
       def otlp_status
         status = { "code" => STATUS.fetch(@status, 0) }
-        status["message"] = @status_message.to_s if @status_message && @status == :error
+        status["message"] = Text.readable(@status_message.to_s) if @status_message && @status == :error
         status
       end
 
       def otlp_event(event)
-        { "name" => event[:name], "timeUnixNano" => event[:time].to_s,
+        { "name" => Text.readable(event[:name]), "timeUnixNano" => event[:time].to_s,
           "attributes" => otlp_attributes(event[:attributes]) }
       end
 
@@ -152,17 +153,22 @@ module Logtide
       end
 
       def otlp_attributes(attributes)
-        attributes.map { |key, value| { "key" => key.to_s, "value" => otlp_value(value) } }
+        attributes.map { |key, value| { "key" => Text.readable(key.to_s), "value" => otlp_value(value) } }
       end
 
       def otlp_value(value)
         case value
-        when Integer then { "intValue" => value }
+        when Integer then otlp_integer(value)
         when Float then value.finite? ? { "doubleValue" => value } : { "stringValue" => value.to_s }
         when true, false then { "boolValue" => value }
         when Array then { "arrayValue" => { "values" => value.map { |item| otlp_value(item) } } }
-        else { "stringValue" => value.to_s }
+        else { "stringValue" => Text.readable(value.to_s) }
         end
+      end
+
+      def otlp_integer(value)
+        exact = Text.integer(value)
+        exact.is_a?(Integer) ? { "intValue" => exact } : { "stringValue" => exact }
       end
 
       def now_nano

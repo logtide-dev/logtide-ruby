@@ -14,19 +14,22 @@ module Logtide
     INGEST_SUFFIX = "/api/v1/ingest"
     OTLP_TRACES_SUFFIX = "/v1/otlp/traces"
 
-    attr_reader :api_url, :api_key, :service, :environment, :release, :server_name,
+    attr_reader :api_url, :api_key, :service, :environment, :release, :hostname,
                 :batch_size, :flush_interval, :max_buffer_size, :max_retries,
+                :max_buffer_bytes, :max_batch_bytes, :request_timeout,
                 :retry_delay, :max_backoff, :circuit_breaker_threshold,
                 :circuit_breaker_reset, :flush_timeout, :max_breadcrumbs,
                 :sample_rate, :traces_sample_rate, :global_metadata,
                 :attach_stacktrace, :send_default_pii, :debug,
                 :before_send, :before_breadcrumb
 
+    # rubocop:disable-next Metrics/MethodLength
     def initialize(dsn: nil, api_url: nil, api_key: nil, service: nil,
-                   environment: "production", release: nil, server_name: nil,
-                   batch_size: 100, flush_interval: 5, max_buffer_size: 10_000,
-                   max_retries: 3, retry_delay: 1, max_backoff: 60,
-                   circuit_breaker_threshold: 5, circuit_breaker_reset: 30,
+                   environment: nil, release: nil, hostname: nil, server_name: nil,
+                   batch_size: 100, flush_interval: 5, max_buffer_size: 20_000,
+                   max_buffer_bytes: 16 * 1024 * 1024, max_batch_bytes: 5 * 1024 * 1024,
+                   max_retries: 30, retry_delay: 1, max_backoff: 10, request_timeout: 30,
+                   circuit_breaker_threshold: 5, circuit_breaker_reset: 10,
                    flush_timeout: 10, max_breadcrumbs: 100,
                    sample_rate: 1.0, traces_sample_rate: 1.0,
                    global_metadata: nil, attach_stacktrace: true,
@@ -36,9 +39,12 @@ module Logtide
       @service = require_service(service)
       @environment = environment
       @release = release
-      @server_name = server_name || Socket.gethostname
+      @hostname = self.class.host_name(hostname.nil? ? server_name : hostname)
 
-      @batch_size = batch_size
+      @batch_size = batch_size.clamp(1, 1000)
+      @max_buffer_bytes = max_buffer_bytes
+      @max_batch_bytes = max_batch_bytes
+      @request_timeout = request_timeout
       @flush_interval = flush_interval
       @max_buffer_size = max_buffer_size
       @max_retries = max_retries
@@ -56,6 +62,19 @@ module Logtide
       @debug = debug
       @before_send = before_send
       @before_breadcrumb = before_breadcrumb
+    end
+
+    # The given name, else the system's; nil for an empty one, to send none.
+    def self.host_name(given)
+      name = Text.utf8((given.nil? ? Socket.gethostname : given).to_s)
+      name unless name.nil? || name.empty?
+    rescue SystemCallError, SocketError
+      nil
+    end
+
+    # The former name of `hostname`.
+    def server_name
+      hostname
     end
 
     def ingest_url

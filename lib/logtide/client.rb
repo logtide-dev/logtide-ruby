@@ -30,8 +30,9 @@ module Logtide
       @configuration = configuration
       @metrics = Metrics.new
       @sampler = sampler
+      @span_metrics = Metrics.new
       @batcher = batcher || build_batcher
-      @span_batcher = span_batcher
+      @span_batcher = span_batcher || build_span_batcher
     end
 
     def capture_log(level, message, metadata = nil, scope: nil, hint: nil,
@@ -51,6 +52,8 @@ module Logtide
         metadata: metadata, scope: scope, hint: hint, exception: structured,
         trace_id: trace_id, span_id: span_id, time: time
       )
+    rescue StandardError, SystemStackError => e
+      not_captured(e)
     end
 
     # Start a span (the caller finishes it; Hub#start_span also activates it).
@@ -69,22 +72,29 @@ module Logtide
       )
     end
 
+    # True when everything buffered was accepted by the server.
+    # rubocop:disable-next Naming/PredicateMethod
     def flush(timeout = @configuration.flush_timeout)
-      @batcher.flush(timeout)
-      @span_batcher&.flush(timeout)
+      drain(timeout, &:flush).all?
     end
 
     def close(timeout = @configuration.flush_timeout)
-      @batcher.close(timeout)
-      @span_batcher&.close(timeout)
+      AI::Call.finish_open(self) if defined?(AI::Call)
+      drain(timeout, stop: true, &:close)
     end
 
     def metrics
       @metrics.snapshot
     end
 
+    # The same counters for spans.
+    def span_metrics
+      @span_metrics.snapshot
+    end
+
     def reset_metrics
       @metrics.reset
+      @span_metrics.reset
     end
 
     private
@@ -107,6 +117,28 @@ module Logtide
 
       @batcher.enqueue(wire)
       wire.dig("metadata", "event_id")
+    rescue StandardError, SystemStackError => e
+      not_captured(e)
+    end
+
+    # Capture never raises into the application.
+    def not_captured(error)
+      @metrics.increment(:logs_dropped)
+      debug_logger&.call("[logtide] entry dropped: #{error.class}")
+      nil
+    rescue ThreadError # capture from a signal handler
+      nil
+    end
+
+    # Logs and spans are sent side by side, under one deadline. One result each.
+    def drain(timeout, stop: false, &each_one)
+      batchers = [@batcher, @span_batcher]
+      return batchers.map(&each_one) unless batchers.all?(Transport::Batcher)
+
+      flushes = batchers.map { |batcher| batcher.begin_flush(timeout) }
+      results = batchers.zip(flushes).map { |batcher, flush| batcher.await(flush) }
+      batchers.zip(flushes).each { |batcher, flush| batcher.shutdown(flush.deadline) } if stop
+      results
     end
 
     def build_event(level:, message:, metadata:, scope:, exception:, trace_id:, span_id:, time:)
@@ -123,7 +155,8 @@ module Logtide
         event_id: SecureRandom.hex(16),
         release: @configuration.release,
         environment: @configuration.environment,
-        server_name: @configuration.server_name,
+        server_name: @configuration.hostname,
+        hostname: @configuration.hostname,
         session_id: scope_value(scope, &:session_id),
         trace_id: trace_id || resolve_trace_id(scope),
         span_id: span_id || resolve_span_id(scope)
@@ -200,11 +233,7 @@ module Logtide
     end
 
     def export_span(span)
-      span_batcher.enqueue(span)
-    end
-
-    def span_batcher
-      @span_batcher ||= build_span_batcher
+      @span_batcher.enqueue(span)
     end
 
     def normalize_level(level)
@@ -216,7 +245,7 @@ module Logtide
       sender = Transport::HTTP.new(
         url: @configuration.ingest_url,
         api_key: @configuration.api_key,
-        timeout: @configuration.flush_timeout
+        timeout: @configuration.request_timeout
       )
       build_transport_batcher(sender: sender, metrics: @metrics)
     end
@@ -225,35 +254,22 @@ module Logtide
       sender = Transport::Otlp.new(
         url: @configuration.otlp_traces_url,
         api_key: @configuration.api_key,
-        timeout: @configuration.flush_timeout,
+        timeout: @configuration.request_timeout,
         resource: {
           service_name: @configuration.service,
           environment: @configuration.environment,
-          service_version: @configuration.release
+          service_version: @configuration.release,
+          host_name: @configuration.hostname
         }
       )
-      build_transport_batcher(sender: sender, metrics: Metrics.new)
+      build_transport_batcher(sender: sender, metrics: @span_metrics)
     end
 
     def build_transport_batcher(sender:, metrics:)
-      Transport::Batcher.new(
-        sender: sender,
-        metrics: metrics,
-        circuit_breaker: CircuitBreaker.new(
-          threshold: @configuration.circuit_breaker_threshold,
-          reset_timeout: @configuration.circuit_breaker_reset
-        ),
-        retry_policy: RetryPolicy.new(
-          base: @configuration.retry_delay,
-          max_backoff: @configuration.max_backoff,
-          max_retries: @configuration.max_retries
-        ),
-        batch_size: @configuration.batch_size,
-        max_buffer_size: @configuration.max_buffer_size,
-        flush_interval: @configuration.flush_interval,
-        flush_timeout: @configuration.flush_timeout,
-        logger: debug_logger
-      )
+      # logs and spans share the key, and its one warning
+      @auth_notice ||= Transport::AuthNotice.new
+      Transport::Batcher.build(@configuration, sender: sender, metrics: metrics, logger: debug_logger,
+                                               auth_notice: @auth_notice)
     end
 
     def debug_logger

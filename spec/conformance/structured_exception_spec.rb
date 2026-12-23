@@ -66,7 +66,7 @@ RSpec.describe Logtide::StructuredException do
     end
 
     it "C05: marks application frames as in_app and library frames as not" do
-      frame = described_class.serialize(boom)["stacktrace"].last
+      frame = described_class.serialize(boom)["stacktrace"].first
 
       expect(frame["metadata"]).to have_key("in_app")
     end
@@ -83,6 +83,59 @@ RSpec.describe Logtide::StructuredException do
 
       expect { described_class.serialize(error) }.not_to raise_error
       expect(cause_depth(described_class.serialize(error))).to be <= 10
+    end
+  end
+
+  describe "frame order" do
+    # raises `depth` calls down, and says on which line
+    def dive(depth, raised_at)
+      return dive(depth - 1, raised_at) if depth.positive?
+
+      raised_at << (__LINE__ + 1)
+      raise "deep"
+    end
+
+    def deep_error(raised_at)
+      dive(150, raised_at)
+    rescue RuntimeError => e
+      e
+    end
+
+    it "has the raising line first, past 100 frames" do
+      raised_at = []
+      stack = described_class.serialize(deep_error(raised_at))["stacktrace"]
+
+      expect(stack.size).to eq(100)
+      expect(stack.first).to include("line" => raised_at.first, "file" => __FILE__)
+    end
+
+    it "has the raising line of a cause first too" do
+      raised_at = []
+      wrapped = begin
+        begin
+          dive(150, raised_at)
+        rescue RuntimeError
+          raise ArgumentError, "wrapper"
+        end
+      rescue ArgumentError => e
+        e
+      end
+
+      cause = described_class.serialize(wrapped)["cause"]
+
+      expect(cause["stacktrace"].first).to include("line" => raised_at.first)
+      expect(cause["stacktrace"].size).to eq(100)
+    end
+
+    it "keeps the raising line when an entry is trimmed for size" do
+      raised_at = []
+      exception = described_class.serialize(deep_error(raised_at))
+      entry = { "message" => "m", "metadata" => { "exception" => exception, "blob" => "x" * 300_000 } }
+
+      trimmed = JSON.parse(Logtide::Transport::Encoder.log_entry(entry))["metadata"]
+
+      expect(trimmed["_truncated"]).to be(true)
+      expect(trimmed["exception"]["stacktrace"].first).to include("line" => raised_at.first)
     end
   end
 end

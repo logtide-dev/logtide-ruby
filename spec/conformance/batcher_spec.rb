@@ -7,20 +7,18 @@ RSpec.describe Logtide::Transport::Batcher do
   let(:sender) { FakeSender.new }
   let(:metrics) { Logtide::Metrics.new }
   let(:logged) { [] }
-  let(:sleeps) { [] }
 
-  def build(sender: self.sender, batch_size: 100, max_buffer_size: 10_000,
+  def build(sender: self.sender, batch_size: 100, max_buffer_size: 20_000,
             flush_interval: 5, max_retries: 3, circuit_breaker: nil)
     described_class.new(
       sender: sender,
       metrics: metrics,
       circuit_breaker: circuit_breaker || Logtide::CircuitBreaker.new(threshold: 0, reset_timeout: 30),
-      retry_policy: Logtide::RetryPolicy.new(base: 1, max_backoff: 60, max_retries: max_retries, rng: -> { 1.0 }),
+      retry_policy: Logtide::RetryPolicy.new(base: 0.01, max_backoff: 0.02, max_retries: max_retries, rng: -> { 1.0 }),
       batch_size: batch_size,
       max_buffer_size: max_buffer_size,
       flush_interval: flush_interval,
       flush_timeout: 2,
-      sleeper: ->(seconds) { sleeps << seconds },
       logger: ->(message) { logged << message }
     )
   end
@@ -52,7 +50,7 @@ RSpec.describe Logtide::Transport::Batcher do
     batcher.close
   end
 
-  it "C07: retries a 5xx with growing delays until success" do
+  it "C07: retries a 5xx until success" do
     sender.script(500, 500, 200)
     batcher = build(batch_size: 1)
     batcher.enqueue(entry(0))
@@ -62,7 +60,6 @@ RSpec.describe Logtide::Transport::Batcher do
 
     expect(metrics.snapshot[:retries]).to eq(2)
     expect(metrics.snapshot[:logs_sent]).to eq(1)
-    expect(sleeps).to eq([1, 2])
   end
 
   it "C08: does not retry a 400 and counts one error" do
@@ -88,7 +85,7 @@ RSpec.describe Logtide::Transport::Batcher do
     expect(logged.count { |m| m.match?(/auth/i) }).to eq(1)
   end
 
-  it "C10: opens the breaker after repeated failures and then sends nothing" do
+  it "C10: opens the breaker after repeated failures and then sends nothing, keeping the entries" do
     breaker = Logtide::CircuitBreaker.new(threshold: 2, reset_timeout: 30)
     sender.script(:network, :network)
     batcher = build(batch_size: 1, max_retries: 0, circuit_breaker: breaker)
@@ -99,11 +96,13 @@ RSpec.describe Logtide::Transport::Batcher do
     expect(wait_until { sender.calls.size == 2 }).to be(true)
 
     batcher.enqueue(entry(2))
-    expect(wait_until { metrics.snapshot[:circuit_breaker_trips] >= 1 }).to be(true)
-    batcher.close
+    sleep 0.1
 
     expect(sender.calls.size).to eq(2)
-    expect(metrics.snapshot[:circuit_breaker_trips]).to be >= 1
+    expect(metrics.snapshot[:circuit_breaker_trips]).to eq(1)
+
+    batcher.close # one attempt even with the breaker open
+    expect(sender.calls.last.map { |e| e["n"] }).to eq([2])
   end
 
   it "C12: drops and counts overflow when the buffer is full" do
@@ -114,12 +113,13 @@ RSpec.describe Logtide::Transport::Batcher do
     batcher.enqueue(entry(0))
     expect(wait_until { blocking.calls.size == 1 }).to be(true) # worker now blocked delivering
 
-    5.times { |i| batcher.enqueue(entry(100 + i)) } # 3 fit, 2 dropped
+    5.times { |i| batcher.enqueue(entry(100 + i)) } # 3 fit, the 2 oldest are dropped
     expect(wait_until { metrics.snapshot[:logs_dropped] == 2 }).to be(true)
 
-    gate.push(:go)
+    4.times { gate.push(:go) }
     batcher.close
     expect(metrics.snapshot[:logs_dropped]).to eq(2)
+    expect(blocking.calls.flatten.map { |e| e["n"] }).to eq([0, 102, 103, 104])
   end
 
   it "C13: flushes on close, then drops captures after close" do

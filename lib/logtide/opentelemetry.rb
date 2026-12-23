@@ -76,14 +76,15 @@ module Logtide
       #
       # Pass `dsn:` or both `api_url:` and `api_key:`.
       def configure_tracing(service:, dsn: nil, api_url: nil, api_key: nil, environment: nil,
-                            release: nil, traces_sample_rate: 1.0, set_global: true)
+                            release: nil, hostname: nil, traces_sample_rate: 1.0, set_global: true)
         api_url, api_key = resolve_endpoint(dsn, api_url, api_key)
         unless (0.0..1.0).cover?(traces_sample_rate)
           raise ArgumentError,
                 "traces_sample_rate must be between 0.0 and 1.0"
         end
 
-        provider = build_provider(service, environment, release, traces_sample_rate, api_url, api_key)
+        attributes = identity(service, environment, release, hostname)
+        provider = build_provider(attributes, traces_sample_rate, api_url, api_key)
         install_globally(provider) if set_global
         provider
       end
@@ -100,11 +101,16 @@ module Logtide
         [api_url.to_s.delete_suffix("/").delete_suffix(Logtide::Configuration::INGEST_SUFFIX), api_key]
       end
 
-      def build_provider(service, environment, release, rate, api_url, api_key)
-        attributes = { "service.name" => service.to_s }
-        attributes["deployment.environment"] = environment.to_s if environment
-        attributes["service.version"] = release.to_s if release
+      def identity(service, environment, release, hostname)
+        {
+          "service.name" => service.to_s,
+          "deployment.environment" => environment&.to_s,
+          "service.version" => release&.to_s,
+          "host.name" => Logtide::Configuration.host_name(hostname)
+        }.compact
+      end
 
+      def build_provider(attributes, rate, api_url, api_key)
         exporter = ::OpenTelemetry::Exporter::OTLP::Exporter.new(
           endpoint: "#{api_url}#{Logtide::Configuration::OTLP_TRACES_SUFFIX}",
           headers: { "X-API-Key" => api_key }

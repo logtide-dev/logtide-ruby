@@ -9,7 +9,7 @@ module Logtide
   #
   # A threshold of 0 disables the breaker entirely.
   class CircuitBreaker
-    def initialize(threshold:, reset_timeout:, clock: -> { Time.now })
+    def initialize(threshold:, reset_timeout:, clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
       @threshold = threshold
       @reset_timeout = reset_timeout
       @clock = clock
@@ -58,17 +58,38 @@ module Logtide
       end
     end
 
+    # True when this failure opened the breaker.
     def record_failure
-      return if disabled?
+      return false if disabled?
 
       @mutex.synchronize do
-        if @state == :half_open
-          open!
-        else
-          @failures += 1
-          open! if @failures >= @threshold
-        end
+        was = @state
+        @failures += 1
+        open! if was == :half_open || (was == :closed && @failures >= @threshold)
+        was != :open && @state == :open
       end
+    end
+
+    # The probe got an answer that says nothing about the server's health.
+    def release
+      @mutex.synchronize { @probe_in_flight = false }
+    end
+
+    # Seconds until an open breaker lets a request through.
+    def retry_in
+      @mutex.synchronize do
+        refresh
+        @state == :open ? [@reset_timeout - (@clock.call - @opened_at), 0].max : 0
+      end
+    end
+
+    # Closed again, with a lock of its own: for a forked child.
+    def reset
+      @mutex = Mutex.new
+      @state = :closed
+      @failures = 0
+      @opened_at = nil
+      @probe_in_flight = false
     end
 
     private
